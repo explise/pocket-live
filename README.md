@@ -1,3 +1,33 @@
+# Pocket Live for Android
+
+Pocket Live gives Android an English voice and text command bar. You can set a timer from the home screen, open an app, or bring the bar over another app to find a control and act on it. The live build runs locally and has no Android Internet permission.
+
+[Build Pocket Live](live/README.md#rebuild-and-verify) · [Supported commands](live/README.md#start-here) · [Floating controls](live/README.md#optional-floating-controls) · [Original Pocket Harness](#original-pocket-harness)
+
+## Try it
+
+| Say or type | What happens |
+| --- | --- |
+| “Set an alarm for 7 AM” | Sends an alarm request to a compatible Clock app. Check the alarm in Clock. |
+| “Set volume to 40 percent” | Adjusts media volume. |
+| “Open Settings then tap Display” | Uses the floating bar to follow a short sequence of labeled controls. |
+| “What can I tap?” then “Highlight Display” | Lists available controls and marks a matching target on the screen. |
+| “Read this screen” | Reads text exposed by Android Accessibility. Images and unlabeled controls may be missing. |
+
+Voice input uses Vosk on the device. Typing works without microphone access. The optional floating bar uses an Android accessibility service. Only enable it on a device you trust. Avoid passwords, payments and destructive actions. Other apps opened by a command can use the network.
+
+## Project status
+
+- **Android source** lives in [live/](live/). It includes the home screen, Quick Settings tile, draggable accessibility overlay, English command parser, voice input, recent screen references, Clock intents and local tests.
+- **Build** with JDK 17, Android SDK platform 35 and Build Tools 35.0.0. Run `cd live && bash build.sh` to produce `live/PocketHarness.apk`. The first build downloads checksum-verified public speech dependencies. The APK at the repository root belongs to the older app.
+- **Research** includes a separate desktop planner, an English encoder-decoder and a 10,000-request synthetic benchmark. The rule-based prototype matched 8,167 of 8,500 actionable plans on familiar benchmark templates but only 59 of 134 on a separate public-data check. These numbers measure desktop plans, not Android task completion. A small teacher pilot did not improve the broader results. Experimental checkpoints, datasets and training runs remain outside this release.
+
+## Original Pocket Harness
+
+The rest of this page documents the earlier app in the repository root. Its remote endpoints, screenshots, permissions and APK size apply only to that version.
+
+---
+
 <p align="center">
   <img src="design/logo.png" width="120" alt="Pocket Harness mascot" />
 </p>

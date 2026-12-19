@@ -1,0 +1,84 @@
+package com.pocketharness.live;
+
+import android.app.KeyguardManager;
+import android.content.*;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.os.BatteryManager;
+import android.provider.*;
+import android.view.KeyEvent;
+
+final class PhoneActions {
+    private static String launch(Context c,Intent i,String label){
+        c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        return label;
+    }
+    static String run(Context c,PhoneCommand p){
+        if(c.getSystemService(KeyguardManager.class).isKeyguardLocked())return "Unlock your phone first.";
+        try {
+            String action;
+            switch(p.kind){
+                case "error":return p.value;
+                case "clock":
+                    if(p.clock.hour<0 && p.clock.seconds==0)return p.clock.message;
+                    return launch(c,ClockIntent.build(p.clock),"Sent to Clock · "+p.clock.message);
+                case "battery":
+                    BatteryManager b=c.getSystemService(BatteryManager.class);
+                    int level=b.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+                    return level<0 || level>100?"Battery level unavailable":"Battery · "+level+"%"+(b.isCharging()?" · Charging":"");
+                case "alarms":action=AlarmClock.ACTION_SHOW_ALARMS;break;
+                case "dialer":return launch(c,new Intent(Intent.ACTION_DIAL),"Opening dial pad");
+                case "calendar":case "calculator":case "browser":case "email":
+                    String category=p.kind.equals("calendar")?Intent.CATEGORY_APP_CALENDAR:
+                        p.kind.equals("calculator")?Intent.CATEGORY_APP_CALCULATOR:
+                        p.kind.equals("browser")?Intent.CATEGORY_APP_BROWSER:Intent.CATEGORY_APP_EMAIL;
+                    return launch(c,Intent.makeMainSelectorActivity(Intent.ACTION_MAIN,category),"Opening "+p.kind);
+                case "camera":action=MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA;break;
+                case "wifi":action=Settings.ACTION_WIFI_SETTINGS;break;
+                case "bluetooth":action=Settings.ACTION_BLUETOOTH_SETTINGS;break;
+                case "display":action=Settings.ACTION_DISPLAY_SETTINGS;break;
+                case "settings":action=Settings.ACTION_SETTINGS;break;
+                case "sound":action=Settings.ACTION_SOUND_SETTINGS;break;
+                case "storage":action=Settings.ACTION_INTERNAL_STORAGE_SETTINGS;break;
+                case "web":
+                    try{
+                        return launch(c,new Intent(Intent.ACTION_WEB_SEARCH)
+                            .putExtra(android.app.SearchManager.QUERY,p.value),"Searching · "+p.value);
+                    }catch(ActivityNotFoundException missing){
+                        return launch(c,new Intent(Intent.ACTION_VIEW,Uri.parse("https://www.google.com/search?q="+Uri.encode(p.value))),"Searching · "+p.value);
+                    }
+                case "directions":case "maps":case "youtube":
+                    String q=Uri.encode(p.value);
+                    String url=p.kind.equals("directions")?"https://www.google.com/maps/dir/?api=1&destination="+q:
+                        p.kind.equals("maps")?"geo:0,0?q="+q:
+                        "https://www.youtube.com/results?search_query="+q;
+                    return launch(c,new Intent(Intent.ACTION_VIEW,Uri.parse(url)),"Searching · "+p.value);
+                case "pause":case "play":case "next":case "previous":
+                    int key=p.kind.equals("pause")?KeyEvent.KEYCODE_MEDIA_PAUSE:p.kind.equals("play")?KeyEvent.KEYCODE_MEDIA_PLAY:
+                        p.kind.equals("next")?KeyEvent.KEYCODE_MEDIA_NEXT:KeyEvent.KEYCODE_MEDIA_PREVIOUS;
+                    AudioManager audio=c.getSystemService(AudioManager.class);
+                    if(!p.kind.equals("play")&&!audio.isMusicActive())return "No media is playing.";
+                    audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,key));
+                    audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,key));
+                    return "Sent to media player · "+p.kind;
+                case "volume":case "up":case "down":
+                    AudioManager a=c.getSystemService(AudioManager.class);
+                    int stream=AudioManager.STREAM_MUSIC, max=a.getStreamMaxVolume(stream);
+                    if(max<=0 || a.isVolumeFixed())return "Media volume is fixed.";
+                    int target=p.kind.equals("volume")?Math.round(Integer.parseInt(p.value)*max/100f):
+                        a.getStreamVolume(stream)+(p.kind.equals("up")?1:-1);
+                    a.setStreamVolume(stream,Math.min(max,Math.max(0,target)),AudioManager.FLAG_SHOW_UI);
+                    return "Media volume · "+Math.round(a.getStreamVolume(stream)*100f/max)+"%";
+                default:return "Try a different command.";
+            }
+            return launch(c,new Intent(action),"Opening "+(p.kind.equals("wifi")?"Wi-Fi":p.kind));
+        }catch(ActivityNotFoundException e){
+            if(p.kind.matches("wifi|sound|display|storage|bluetooth")){
+                try{return launch(c,new Intent(Settings.ACTION_SETTINGS),"Choose "+p.kind+" in Settings.");}
+                catch(ActivityNotFoundException | SecurityException ignored){}
+            }
+            return "No compatible app found.";
+        }
+        catch(SecurityException e){return "Android blocked this action.";}
+    }
+}

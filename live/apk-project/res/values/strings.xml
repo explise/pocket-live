@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pocket Live</string>
+    <string name="a11y_desc">Pocket Live reads visible labels and operates controls locally when you give an English command.</string>
+</resources>
