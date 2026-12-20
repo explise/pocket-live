@@ -12,6 +12,12 @@ Pocket Live accepts English speech and text on Android 7+ (com.pocketharness.liv
 4. “Directions to Central Park” uses a Google Maps link. “Find coffee near me” uses a geo link. “Search YouTube for jazz” opens YouTube results. “Search for the weather” uses Android's web search handler, falling back to a Google search link. These commands pass your query to the app that handles it. Search results and routing may require internet access.
 5. Android chooses compatible apps, including its default handlers and chooser. Device manufacturers and installed apps vary. Some actions can open another screen or require a selection. The APK uses no device IDs, manufacturer-specific app packages for launching, or fixed tap coordinates.
 
+## Whiteboards and drafts
+
+Start with “Open a whiteboard” or “Start a new whiteboard called Movie Night.” Speak one thought at a time. “Change the last note to meet at seven” replaces the previous line. “Save the board” finishes the session. Use “Show my Movie Night board” to reopen it.
+
+To reuse your notes, say “Draft an email from note one” or “Draft an email from my latest whiteboard.” Check the draft and choose a mail app. The recipient and final send stay under your control.
+
 ## Optional floating controls
 
 1. Tap Float over apps and review the disclosure. Choose I agree to continue. Enable Pocket Live in Accessibility if prompted, then return and tap Float over apps again. Only use it on screens you trust. Android may restrict Accessibility for sideloaded apps. You can still use the home screen.
