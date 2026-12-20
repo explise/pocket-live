@@ -1019,6 +1019,18 @@ final class VisualSession {
         String t = text.trim();
         if (t.isEmpty()) return false;
         stopSpeech();
+        if (!recall.matches(t) && MemoryBook.parse(Hybrid.strip(t),DeviceMemory.snapshot(service))!=null) {
+            generation++;
+            cancelTransport();
+            ui.removeCallbacksAndMessages(null);
+            surface.dismiss();
+            resetTurnState(false);
+            clearContext();
+            String reply=DeviceMemory.handle(service,t,spoken);
+            panel.sessionIdle(reply==null?"Try that memory request again.":reply);
+            if(spoken && reply!=null)speak(reply);
+            return true;
+        }
         if (recall.matches(t)) {
             generation++;
             cancelTransport();
@@ -1488,6 +1500,10 @@ final class VisualSession {
         if (activePlan != null && !spokenTurn) return;
         speechGeneration = generation;
         String line = VisualNarration.line(activePlan, text);
+        if(activePlan!=null && activePlan.question()==null && DeviceMemory.brief(service)){
+            int end=line.indexOf(". ");
+            if(end>0)line=line.substring(0,end+1);
+        }
         if (line.isEmpty() || Hybrid.sensitive(line)) {
             finishSpeech();
             return;

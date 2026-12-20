@@ -35,6 +35,7 @@
             </intent-filter>
         </activity>
 
+        <activity android:name=".MemoryActivity" android:exported="false" />
         <activity android:name=".BoardActivity" android:exported="false" />
         <activity android:name=".DraftActivity" android:exported="false" android:taskAffinity="com.pocketharness.live.draft" android:excludeFromRecents="true" android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />
         <activity android:name=".EventActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />

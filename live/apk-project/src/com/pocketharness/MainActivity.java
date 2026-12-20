@@ -16,7 +16,11 @@ public class MainActivity extends Activity {
     private static final int BG=0xff101314, MINT=0xffa5efdd, MUTED=0xffb9c5c6;
     private static final ExecutorService WORK=Executors.newSingleThreadExecutor();
     private LiveStyle style;
-    private TextView response,overlay;
+    private BoardVoice memoryVoice;
+    private void stopMemorySpeech(){
+        if(memoryVoice!=null){memoryVoice.close();memoryVoice=null;}
+    }
+    private TextView response,overlay,ai;
     private FrameLayout answer;
     private void clearAnswer(){
         if(answer==null)return;
@@ -163,7 +167,7 @@ public class MainActivity extends Activity {
         heading.setPadding(dp(4),dp(14),0,dp(12));LinearLayout commands=new LinearLayout(this);
         commands.setGravity(Gravity.CENTER_VERTICAL);
         commands.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
-        TextView ai=text(Hybrid.label(this),14,MINT,false);
+        ai=text(Hybrid.label(this),14,MINT,false);
         ai.setPadding(dp(6),dp(14),dp(4),dp(12));
         ai.setOnClickListener(v->Hybrid.settings(this,ai));
         commands.addView(ai);root.addView(commands);
@@ -188,6 +192,9 @@ public class MainActivity extends Activity {
             }else cancelVoice();
         });
         foot.addView(hands);root.addView(foot);
+        TextView memory=text("Memory  ·  Saved on this device",14,MINT,true);
+        memory.setMinHeight(dp(48));memory.setGravity(Gravity.CENTER);
+        memory.setOnClickListener(v->MemoryActivity.open(this));root.addView(memory);
         setContentView(scroll);
         if(state==null)armLaunch(getIntent());
         if(state!=null)input.replace(state.getString("draft",""));
@@ -266,6 +273,25 @@ public class MainActivity extends Activity {
         hideKeyboard();
         clearAnswer();
         MarkorFlow.cancel();
+        stopMemorySpeech();
+        if(VisualPlanner.offlineCommand(Hybrid.strip(input.command()))){
+            Hybrid.turnOff(this,true);
+            ai.setText(Hybrid.label(this));input.replace("");
+            response.setText("Offline mode. Cloud assistance is off.");return;
+        }
+        if(RecallSlot.command(Hybrid.strip(input.command()))!=RecallSlot.Command.NONE){
+            input.replace("");response.setText("Use the floating bar to remember a screen selection.");return;
+        }
+        String memoryReply=DeviceMemory.handle(this,input.command(),spoken);
+        if(memoryReply!=null){
+            input.replace("");response.setText(memoryReply);
+            if(spoken && !Hybrid.sensitive(memoryReply)){
+                memoryVoice=new BoardVoice(this,ok->stopMemorySpeech());
+                memoryVoice.say(memoryReply,null);
+            }
+            return;
+        }
+        if(BoardActivity.reviewNotes(this,input.command(),null,spoken)){input.replace("");return;}
         if(MarkorFlow.start(this,input.command())){input.replace("");return;}
         if(BoardActivity.launch(this,input.command(),spoken)){input.replace("");return;}
         if(Hybrid.explicit(input.command()) || (Hybrid.enabled(this) && Hybrid.complex(input.command()))){
@@ -368,6 +394,7 @@ public class MainActivity extends Activity {
         if(speech!=null){speech.cancel();speech=null;refresh();response.setText("Listening stopped.");}
     }
     private void listen(){
+        stopMemorySpeech();
         clearAnswer();
         if(!getPackageManager().hasSystemFeature(PackageManager.FEATURE_MICROPHONE)){
             response.setText("No microphone. Type a command.");return;
@@ -399,9 +426,9 @@ public class MainActivity extends Activity {
     }
     @Override public void onBackPressed(){if(speech!=null)cancelVoice();else super.onBackPressed();}
     @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("draft",input.command());}
-    @Override protected void onPause(){active=false;generation++;busy=false;cancelVoice();super.onPause();}
+    @Override protected void onPause(){stopMemorySpeech();active=false;generation++;busy=false;cancelVoice();super.onPause();}
     @Override protected void onResume(){
-        super.onResume();active=true;refresh();
+        super.onResume();active=true;refresh();ai.setText(Hybrid.label(this));
         overlay.setText(HarnessService.live==null?"Float over apps":"Close floating bar");
     }
 }
