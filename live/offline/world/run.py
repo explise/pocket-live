@@ -177,7 +177,11 @@ class Device:
         box = editor.bbox_pixels
         self.shell(f"input tap {(box.x_min + box.x_max)//2} {(box.y_min + box.y_max)//2}")
         time.sleep(.35)
-        self.shell("input text " + shlex.quote(goal.replace(" ", "%s")))
+        # Long unpaced key bursts can silently lose the end of a command on API 33.
+        for offset in range(0, len(goal), 24):
+            chunk = goal[offset:offset + 24]
+            self.shell("input text " + shlex.quote(chunk.replace(" ", "%s")))
+            time.sleep(.3)
         # AndroidWorld's forwarder can expose only the keyboard while typing.
         # Do not attach a second UIAutomator service, which steals its event stream.
         # Check the input method package and foreground window before pressing Enter.
@@ -225,6 +229,8 @@ def trial(device, env, key, entry, args, result):
         # Remove prior cards and pending commands from the previous task. A new
         # MainActivity alone would leave the accessibility overlay alive.
         device.shell("am force-stop " + APP)
+        # Give the AndroidWorld forwarder a window transition even if already home.
+        device.shell("am start -W -f 0x10008000 -n " + APP + "/.MainActivity")
         env.reset(go_home=True)
         task.initialize_task(env)
         row["before"] = wait(lambda: (s if valid_fixture(key, s := device.state()) else None),

@@ -1,12 +1,31 @@
 """Host-only checks for case selection, scoring and device preconditions."""
 import json
 from pathlib import Path
+import shlex
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 import run
 
 
 class BenchmarkTests(unittest.TestCase):
+    def test_paced_input_roundtrips_at_chunk_boundaries(self):
+        goal = "A" * 23 + "  David's phone: 212-555-0123. Do NOT hit save."
+        editor = Mock(package_name=run.APP, is_editable=True, is_enabled=True)
+        editor.bbox_pixels = Mock(x_min=0, x_max=20, y_min=0, y_max=20)
+        env = Mock()
+        env.get_state.return_value.ui_elements = [editor]
+        device = Mock(spec=run.Device)
+        device.shell.return_value = "packageName=" + run.APP + "/.MainActivity"
+        with patch("run.time.sleep"):
+            run.Device.submit(device, env, goal)
+        commands = [call.args[0] for call in device.shell.call_args_list]
+        chunks = [shlex.split(c)[2].replace("%s", " ") for c in commands
+                  if c.startswith("input text ")]
+        self.assertTrue(all(len(chunk) <= 24 for chunk in chunks))
+        self.assertEqual("".join(chunks), goal)
+        self.assertEqual(commands[-1], "input keyevent ENTER")
+
     def test_onboarding_requires_one_enabled_app_control(self):
         item = ('<node package="com.pocketharness.live" enabled="true" clickable="true" '
                 'text="I AGREE" bounds="[10,30][90,80]"/>')

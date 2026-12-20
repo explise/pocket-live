@@ -1,6 +1,6 @@
 # AndroidWorld offline evaluation
 
-Run this **last** on an empty, disposable API 33 Google APIs emulator. The selected tasks use AndroidWorld's own prompts, initializers, validators and teardown. No live provider or test-only Pocket Live receiver is needed. The driver finds the editable Pocket Live field in the accessibility tree, types each synthetic goal through ADB and checks the input method package and foreground window before Enter. It does not confirm the exact text buffer. It never completes the goal for the agent.
+Run this **last** on an empty, disposable API 33 Google APIs emulator. The selected tasks use AndroidWorld's own prompts, initializers, validators and teardown. No live provider or test-only Pocket Live receiver is needed. The driver finds the editable Pocket Live field in the accessibility tree, types each synthetic goal through ADB in 24-character chunks with 300 ms pauses to reduce dropped keystrokes and checks the input method package and foreground window before Enter. It does not confirm the exact text buffer. It never completes the goal for the agent.
 
 ## Requirements
 
