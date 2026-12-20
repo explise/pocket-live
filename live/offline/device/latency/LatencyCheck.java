@@ -40,7 +40,7 @@ public final class LatencyCheck extends Instrumentation {
         if(ready!=0 && !result.containsKey("readyToPartialMs"))
             result.putLong("readyToPartialMs",now()-ready);
     }
-    private void playback()throws Exception{
+    private boolean playback(String prefix)throws Exception{
         byte[] bytes;
         try(InputStream stream=getTargetContext().getAssets().open("check.pcm")){
             bytes=new byte[stream.available()];
@@ -49,19 +49,29 @@ public final class LatencyCheck extends Instrumentation {
         launch=now();
         try(SpeechStream decoder=new SpeechStream(Offline.speech(getTargetContext()))){
             ready=now();
-            result.putLong("startupMs",ready-launch);
+            result.putLong(prefix+"startupMs",ready-launch);
             java.nio.ShortBuffer audio=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
-            short[] frame=new short[1600];
+            short[] frame=new short[800];
             while(audio.hasRemaining()){
                 int n=Math.min(frame.length,audio.remaining());
                 audio.get(frame,0,n);
                 long delay=ready+audio.position()/16-now();
                 if(delay>0)SystemClock.sleep(delay);
                 if(decoder.accept(frame,n))break;
-                if(!decoder.partial().isEmpty())partial();
+                if(!decoder.partial().isEmpty() && !result.containsKey(prefix+"readyToPartialMs"))
+                    result.putLong(prefix+"readyToPartialMs",now()-ready);
             }
-            result.putLong("audioFedMs",audio.position()/16);
-            measured(decoder.finish());
+            long duration=audio.position()/16;
+            long beforeFinal=now();
+            String text=decoder.finish();
+            long elapsed=now()-ready;
+            result.putLong(prefix+"audioFedMs",duration);
+            result.putLong(prefix+"readyToFinalMs",elapsed);
+            result.putLong(prefix+"decodeLagMs",Math.max(0,elapsed-duration));
+            result.putLong(prefix+"finishMs",now()-beforeFinal);
+            boolean ok=text.trim().matches("(?i)open clock[.!?]?");
+            result.putBoolean(prefix+"matched",ok);
+            return ok;
         }
     }
     private void ask(){
@@ -109,7 +119,12 @@ public final class LatencyCheck extends Instrumentation {
         try{
             result.putString("source","mic".equals(mode)?"mic":"paced_pcm");
             if("mic".equals(mode))mic();
-            else if("pcm".equals(mode))playback();
+            else if("pcm".equals(mode))playback("");
+            else if("pair".equals(mode)){
+                boolean cold=playback("");
+                boolean warm=playback("warm_");
+                result.putBoolean("bothMatched",cold && warm);
+            }
             else fail("explicit_mode_required");
         }catch(Exception | LinkageError e){fail(e.getClass().getSimpleName());}
         finally{
@@ -118,7 +133,7 @@ public final class LatencyCheck extends Instrumentation {
                 if(dialog!=null)dialog.dismiss();
                 host.finish();
             });
-            finish(result.getBoolean("matched")?Activity.RESULT_OK:Activity.RESULT_CANCELED,result);
+            finish(result.getBoolean("pair".equals(mode)?"bothMatched":"matched")?Activity.RESULT_OK:Activity.RESULT_CANCELED,result);
         }
     }
 }

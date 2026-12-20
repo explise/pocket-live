@@ -1,12 +1,14 @@
 # Speech input latency
 
-Run from the live-v7 root. Build the app with bash build.sh, then run bash offline/device/latency/build.sh before rebuilding the app. The latency APK uses the matching local signing key. Use only a dedicated unlocked test device. Android instrumentation restarts Pocket Live and interrupts current sessions.
+Run from the live directory. Build the app with bash build.sh, then run bash offline/device/latency/build.sh before rebuilding the app. The latency APK uses the matching local signing key. Use only a dedicated unlocked test device. Android instrumentation restarts Pocket Live and interrupts current sessions.
 
     adb -s SERIAL install -r PocketHarness.apk
     adb -s SERIAL install -r build/latency-test.apk
     adb -s SERIAL shell am instrument -w -e mode pcm com.pocketharness.latency/com.pocketharness.live.LatencyCheck
 
-The pcm run plays bundled English speech into SpeechStream in 100 ms frames at wall-clock pace. It bypasses AudioRecord and command dispatch. It measures the default decoder even on a build containing optional Whisper. No microphone permission is needed.
+The pcm run plays bundled English speech into SpeechStream in 50 ms frames at wall-clock pace. It bypasses AudioRecord and command dispatch. It measures the default decoder even on a build containing optional Whisper. No microphone permission is needed.
+
+Use `-e mode pair` for a cold run followed by a new recognizer with the model already loaded. Warm results have the `warm_` prefix. The decode lag subtracts the duration of audio fed from total decoding time. It includes scheduling delays and excludes model startup, real microphone silence detection and command dispatch.
 
 For real capture, allow Pocket Live microphone access in Android Settings on the test phone first. The following test uses production Speech and requires tapping Start microphone in a foreground consent dialog each run. Say “Open Clock” only when Listening appears. Cancel, background, or lock to interrupt capture. The test sends no commands, saves no audio or transcripts, and expires after 45 seconds. It rejects emulators.
 
