@@ -189,11 +189,19 @@ final class VisualPlanner {
             return new VisualPlan.Card(title, body);
         }
         if (type.equals("compare")) {
-            exactKeys(p, "compare", "type", "basis", "ids");
+            if (p.containsKey("direction")) exactKeys(p, "compare", "type", "basis", "ids", "direction");
+            else exactKeys(p, "compare", "type", "basis", "ids");
             String basis = basis(p.get("basis"));
             List<String> ids = ids(p.get("ids"), frame, 2, 4);
-            if (VisualPlan.DURATION.equals(basis) || VisualPlan.TIME.equals(basis))
-                return temporalComparison(temporalRows(frame, ids, basis), basis);
+            boolean duration = VisualPlan.DURATION.equals(basis);
+            if (duration || VisualPlan.TIME.equals(basis)) {
+                String direction = p.containsKey("direction") ? plain(p.get("direction"), 8, "direction", false)
+                    : duration ? "longest" : "earliest";
+                if (!direction.matches(duration ? "longest|shortest" : "earliest|latest"))
+                    throw new Failure(Code.MALFORMED, "invalid_direction");
+                return temporalComparison(temporalRows(frame, ids, basis), basis, direction);
+            }
+            if (p.containsKey("direction")) throw new Failure(Code.MALFORMED, "invalid_direction");
             return comparison(rows(frame, ids), basis);
         }
         if (type.equals("highlight")) {
@@ -262,7 +270,7 @@ final class VisualPlanner {
 
     private static final Pattern WINNER_CLAIM = Pattern.compile(
         "(?i).*\\b(cheaper|cheapest|lower|lowest|better|best|winner|wins|saving|saves|value|deal|bargain|"
-            + "earlier|earliest|sooner|soonest|longer|longest|shorter|shortest)\\b.*");
+            + "earlier|earliest|later|latest|sooner|soonest|longer|longest|shorter|shortest)\\b.*");
 
     static boolean claimsWinner(String label) {
         return label != null && WINNER_CLAIM.matcher(label).matches();
@@ -283,7 +291,9 @@ final class VisualPlanner {
             + "|(?<![a-z])(USD|EUR|GBP|JPY|INR|CAD|AUD)\\s*([0-9]+(?:\\.[0-9]+)?)"
             + "|([0-9]+(?:\\.[0-9]+)?)\\s*(USD|EUR|GBP|JPY|INR|CAD|AUD)(?![a-z]))");
     private static final Pattern VOLUME = Pattern.compile(
-        "(?i)(?<![0-9a-z.])([0-9]+(?:\\.[0-9]+)?)\\s*(ml|millilit(?:er|re)s?|l|lit(?:er|re)s?)(?![a-z])");
+        "(?i)(?<![0-9a-z.,])(?:(\\d+)\\s*[x×]\\s*)?"
+            + "((?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d+)?)\\s*(ml|millilit(?:er|re)s?|l|lit(?:er|re)s?)"
+            + "(?:\\s*[x×]\\s*(\\d+))?(?![a-z0-9.])");
     private static final String[] CURRENCIES = {"USD", "EUR", "GBP", "JPY", "INR", "CAD", "AUD"};
     private static final String[] CURRENCY_SYMBOLS = {"$", "€", "£", "¥", "₹"};
 
@@ -332,15 +342,30 @@ final class VisualPlanner {
             if (volumeCount > 1) throw new Failure(Code.MISSING_EVIDENCE, "ambiguous_volume");
             if (volume.start() > 0 && (label.charAt(volume.start() - 1) == '-' || label.charAt(volume.start() - 1) == '\u2212'))
                 throw new Failure(Code.MISSING_EVIDENCE, "invalid_volume");
+            // Never use a partial match for a chained pack or a malformed quantity.
+            String beforeVolume = label.substring(0, volume.start());
+            String afterVolume = label.substring(volume.end());
+            if (volume.group(1) != null && volume.group(4) != null
+                    || ((volume.group(1) != null || volume.group(4) != null)
+                        && label.matches("(?is).*\\b(?:each|per bottle|per unit)\\b.*"))
+                    || beforeVolume.matches("(?is).*\\d\\s*[x×]\\s*$")
+                    || afterVolume.matches("(?is)^\\s*[x×]\\s*[\\d.,+-].*")
+                    || volume.start() < priceEnd && priceStart < volume.end())
+                throw new Failure(Code.MISSING_EVIDENCE, "ambiguous_volume");
+            String count = volume.group(1) == null ? volume.group(4) : volume.group(1);
             BigDecimal quantity;
-            try { quantity = new BigDecimal(volume.group(1)); }
+            try {
+                quantity = new BigDecimal(volume.group(2).replace(",", ""));
+                if (count != null) quantity = quantity.multiply(new BigDecimal(count));
+            }
             catch (NumberFormatException bad) { throw new Failure(Code.MISSING_EVIDENCE, "invalid_volume"); }
             if (quantity.signum() <= 0) throw new Failure(Code.MISSING_EVIDENCE, "invalid_volume");
-            String unit = volume.group(2).toLowerCase(Locale.ROOT);
+            String unit = volume.group(3).toLowerCase(Locale.ROOT);
             ml = unit.startsWith("m") ? quantity : quantity.multiply(BigDecimal.valueOf(1000));
             volumeStart = volume.start(); volumeEnd = volume.end();
         }
-        if (volumeCount == 0) throw new Failure(Code.MISSING_EVIDENCE, "missing_volume");
+        if (volumeCount == 0)
+            return new ParsedRow(null, amount, currency, nameOf(label, priceStart, priceEnd, priceEnd, priceEnd, item));
         if (ml == null || ml.signum() <= 0) throw new Failure(Code.MISSING_EVIDENCE, "invalid_volume");
         String name = nameOf(label, priceStart, priceEnd, volumeStart, volumeEnd, item);
         return new ParsedRow(ml, amount, currency, name);
@@ -388,7 +413,7 @@ final class VisualPlanner {
             ParsedRow parsed = parseRow(item);
             if (currency == null) currency = parsed.currency;
             else if (!currency.equals(parsed.currency)) throw new Failure(Code.MISSING_EVIDENCE, "mixed_currency");
-            BigDecimal perLitre = parsed.price.multiply(BigDecimal.valueOf(1000))
+            BigDecimal perLitre = parsed.volumeMl == null ? null : parsed.price.multiply(BigDecimal.valueOf(1000))
                 .divide(parsed.volumeMl, MathContext.DECIMAL128);
             out.add(new VisualPlan.RowValue(item.id, parsed.name, item.label, item.role,
                 parsed.volumeMl, parsed.price, perLitre, parsed.price, currency, ""));
@@ -409,6 +434,7 @@ final class VisualPlanner {
         String currency = parsed.get(0).currency;
         List<VisualPlan.RowValue> rows = new ArrayList<>();
         for (VisualPlan.RowValue row : parsed) {
+            if (perLitre && row.perLitre == null) throw new Failure(Code.MISSING_EVIDENCE, "missing_volume");
             BigDecimal shown = perLitre ? row.perLitre : row.total;
             rows.add(new VisualPlan.RowValue(row.id, row.name, row.evidence, row.role, row.volumeMl, row.total,
                 row.perLitre, shown, currency, VisualPlan.moneyValue(shown, currency, perLitre)));
@@ -429,16 +455,17 @@ final class VisualPlanner {
         boolean tie = lowestIds.size() > 1;
         BigDecimal saving = highest.shown.subtract(lowest.shown);
         String savingText = VisualPlan.money(saving, currency);
-        return new VisualPlan.Compare(basis, rows, tie ? null : lowest.id, lowestIds, tie, saving, savingText, highest.id);
+        return new VisualPlan.Compare(basis, rows, tie ? null : lowest.id, lowestIds, tie, saving, savingText, highest.id, "lowest");
     }
 
-    private static VisualPlan.Compare temporalComparison(List<VisualPlan.RowValue> rows, String basis) throws Failure {
+    private static VisualPlan.Compare temporalComparison(List<VisualPlan.RowValue> rows, String basis, String direction) {
+        boolean maximize = direction.equals("longest") || direction.equals("latest");
         boolean duration = VisualPlan.DURATION.equals(basis);
         VisualPlan.RowValue best = null, other = null;
         for (VisualPlan.RowValue row : rows) {
-            if (best == null || (duration ? row.shown.compareTo(best.shown) > 0 : row.shown.compareTo(best.shown) < 0))
+            if (best == null || (maximize ? row.shown.compareTo(best.shown) > 0 : row.shown.compareTo(best.shown) < 0))
                 best = row;
-            if (other == null || (duration ? row.shown.compareTo(other.shown) < 0 : row.shown.compareTo(other.shown) > 0))
+            if (other == null || (maximize ? row.shown.compareTo(other.shown) < 0 : row.shown.compareTo(other.shown) > 0))
                 other = row;
         }
         List<String> bestIds = new ArrayList<>();
@@ -447,7 +474,7 @@ final class VisualPlanner {
         BigDecimal saving = best.shown.subtract(other.shown).abs();
         String savingText = duration ? formatDuration(saving)
             : formatDuration(saving.multiply(BigDecimal.valueOf(60)));
-        return new VisualPlan.Compare(basis, rows, tie ? null : best.id, bestIds, tie, saving, savingText, other.id);
+        return new VisualPlan.Compare(basis, rows, tie ? null : best.id, bestIds, tie, saving, savingText, other.id, direction);
     }
 
     private static VisualPlan.Chart chart(List<VisualPlan.RowValue> parsed, String metric) throws Failure {
@@ -551,35 +578,32 @@ final class VisualPlanner {
     private static TemporalResult durationValue(ScreenFrame.Item item) throws Failure {
         String label = normalizeTemporal(item.label);
         BigDecimal total = BigDecimal.ZERO;
-        int tokens = 0;
-        Matcher token = DURATION_TOKEN.matcher(label);
-        while (token.find()) {
-            BigDecimal amount;
-            try { amount = new BigDecimal(token.group(1)); } catch (NumberFormatException bad) {
-                throw new Failure(Code.MISSING_EVIDENCE, "invalid_duration");
-            }
-            if (amount.signum() < 0) throw new Failure(Code.MISSING_EVIDENCE, "invalid_duration");
-            String unit = token.group(2).toLowerCase(Locale.ROOT);
-            BigDecimal factor;
-            if (unit.startsWith("h")) factor = BigDecimal.valueOf(3600);
-            else if (unit.startsWith("m")) factor = BigDecimal.valueOf(60);
-            else factor = BigDecimal.ONE;
-            total = total.add(amount.multiply(factor));
-            tokens++;
-        }
-        if (tokens == 0) {
-            Matcher range = TIME_RANGE.matcher(label);
-            if (range.find()) {
-                Integer start = clockMinutes(range.group(1), range.group(2), range.group(3));
-                Integer end = clockMinutes(range.group(4), range.group(5), range.group(6));
-                if (start != null && end != null && (range.group(2) != null || range.group(3) != null)
-                    && (range.group(5) != null || range.group(6) != null)) {
-                    int diff = end - start;
-                    if (diff <= 0 && range.group(3) == null && range.group(6) == null) {
-                        if (range.group(2) != null && range.group(5) != null) diff += 24 * 60;
-                    } else if (diff < 0) diff += 24 * 60;
-                    if (diff > 0) total = BigDecimal.valueOf(diff).multiply(BigDecimal.valueOf(60));
-                }
+        Matcher range = TIME_RANGE.matcher(label);
+        if (range.find()) {
+            Integer start = clockMinutes(range.group(1), range.group(2), range.group(3));
+            Integer end = clockMinutes(range.group(4), range.group(5), range.group(6));
+            if (start == null || end == null || start.equals(end)
+                || (range.group(2) == null && range.group(3) == null)
+                || (range.group(5) == null && range.group(6) == null)
+                || range.find())
+                throw new Failure(Code.MISSING_EVIDENCE, "ambiguous_duration");
+            // A labeled delay does not replace the visible scheduled journey.
+            int elapsed = (end - start + 1440) % 1440;
+            total = BigDecimal.valueOf(elapsed * 60L);
+        } else {
+            if (label.matches("(?is).*\\b(?:delay(?:ed)?|or|between)\\b.*"))
+                throw new Failure(Code.MISSING_EVIDENCE, "ambiguous_duration");
+            int previousEnd = -1, previousFactor = Integer.MAX_VALUE;
+            Matcher token = DURATION_TOKEN.matcher(label);
+            while (token.find()) {
+                String unit = token.group(2).toLowerCase(Locale.ROOT);
+                int factor = unit.startsWith("h") ? 3600 : unit.startsWith("m") ? 60 : 1;
+                if (factor >= previousFactor || previousEnd >= 0 &&
+                        !label.substring(previousEnd, token.start()).matches("(?i)\\s*(?:,|and)?\\s*"))
+                    throw new Failure(Code.MISSING_EVIDENCE, "ambiguous_duration");
+                total = total.add(new BigDecimal(token.group(1)).multiply(BigDecimal.valueOf(factor)));
+                previousEnd = token.end();
+                previousFactor = factor;
             }
         }
         if (total.signum() <= 0) throw new Failure(Code.MISSING_EVIDENCE, "missing_duration");
@@ -621,7 +645,7 @@ final class VisualPlanner {
     private static String temporalName(ScreenFrame.Item item, String normalized, String basis) {
         String name = normalized;
         if (VisualPlan.DURATION.equals(basis)) {
-            name = DURATION_TOKEN.matcher(name).replaceAll(" ");
+            name = DURATION_TOKEN.matcher(name).replaceAll(" ").replaceAll("(?i)\\bdelay(?:ed)?\\b", " ");
             name = TIME_RANGE.matcher(name).replaceAll(" ");
         } else {
             name = TIME_RANGE.matcher(name).replaceAll(" ");
@@ -666,6 +690,12 @@ final class VisualPlanner {
     /** Returns "total" or "per_litre" when an utterance asks to change comparison basis. */
     static String requestedBasis(String utterance) {
         if (utterance == null || utterance.length() > 160 || NOT_BASIS.matcher(utterance).matches()) return null;
+        // Only resolve a correction when both sides clearly identify price bases.
+        String basis = "(?:the )?(?:total|full price|unit price|per lit(?:re|er))";
+        Matcher correction = Pattern.compile("(?i)^(?:(?:no|actually)[, ]+)?(?:i meant )?(" + basis
+            + ")[, ]+not " + basis + "[.!]?$").matcher(utterance.trim());
+        if (correction.matches()) utterance = correction.group(1);
+        else if (utterance.matches("(?i).*\\b(?:not|never|don't|dont|cancel|stop)\\b.*")) return null;
         boolean total = TOTAL_FOLLOW_UP.matcher(utterance).matches();
         boolean litre = LITRE_FOLLOW_UP.matcher(utterance).matches();
         if (total == litre) return null;
@@ -785,10 +815,12 @@ final class VisualPlanner {
     }
 
     private static final Pattern OFFLINE = Pattern.compile(
-        "(?i)^(?:please )?(?:go offline|switch to offline(?: mode)?|use offline(?: mode)?|"
+        "(?i)^(?:please[, ]+)?(?:go off ?lines?|switch to offline(?: mode)?|use offline(?: mode)?|"
             + "(?:turn|switch) off (?:deepseek|the cloud|cloud|online|network)|"
             + "disable (?:deepseek|the cloud|cloud|provider|online)|"
-            + "stop using (?:the )?(?:cloud|network)|privacy mode)[.!]?$");
+            + "stop using (?:the )?(?:cloud|network)|privacy mode|keep (?:this|it) (?:private|local)|"
+            + "(?:stop|disable|turn off|switch off) (?:screen sharing|sharing(?: (?:my|the|this) screen)?|sending (?:my|the|this) screen)|"
+            + "(?:do not|don['’ ]?t) (?:share|send) (?:this|it|my screen)(?: anymore)?)(?: please)?[.!?]?$");
 
     static boolean offlineCommand(String text) {
         return text != null && OFFLINE.matcher(text.trim()).matches();
@@ -843,13 +875,16 @@ final class VisualPlanner {
         "(?is).*\\b(compare|comparison|versus|vs\\.?|difference|cheaper|cheapest|per[- ](?:litre|liter)|unit price|"
             + "better (?:buy|value|deal)|best (?:buy|value|deal)|worse value|more for (?:my|the|your) money|worth it|"
             + "this screen|the screen|on screen|visible|shown|listed|on this screen|on the screen|"
+            + "this page|what am i looking at|what needs my attention here|which costs (?:less|more)|"
+            + "where (?:do|can) i (?:change|edit|update) my (?:delivery|shipping|billing) address|"
+            + "can i make it by (?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|noon|midnight|\\d{1,2})|"
             + "this row|that row|this item|that item|this option|that option|these (?:rows|items|options|products|prices|times|breaks|shifts)|"
             + "those (?:rows|items|options|products|prices|times|breaks|shifts)|that (?:arrival|row|item|option|price|time|value|one)|"
             + "the (?:first|second|third|fourth|last|other|next) one|row \\d|option \\d|item \\d|"
             + "highlight|point to|point at|arrow|annotate|mark (?:the|this|that|it)|"
             + "chart|graph|bar chart|timeline|rank|ranked|sort|order(?:ed)? by|"
             + "show (?:me )?(?:the )?(?:difference|comparison|totals?|prices?|costs?|times?|schedule|breaks?|durations?|how .* compare)|"
-            + "totals compare|total instead|per[- ](?:litre|liter) instead|how long|duration|schedule|itinerary|"
+            + "totals compare|total instead|per[- ](?:litre|liter) instead|how long (?:is|does|will) (?:this|that|it|the trip)|duration|schedule|itinerary|"
             + "arrives?|arrival|departs?|departure|before (?:nine|noon|midnight|\\d{1,2})|after (?:nine|noon|midnight|\\d{1,2})|"
             + "earliest|latest|soonest|longest|shortest|faster|slower|quicker|break|breaks|shift|shifts|time off|"
             + "which (?:one|ones|option|options|row|rows|item|items|product|products|plan|plans|gives|offers|has|have|takes|lasts|comes|gets|should)|"

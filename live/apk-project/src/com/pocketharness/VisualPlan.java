@@ -70,10 +70,11 @@ final class VisualPlan {
         final boolean tie;
         final BigDecimal saving;
         final String savingText;
+        final String direction;
         final String highestId;         // opposite extreme used in comparisons
 
         Compare(String basis, List<RowValue> rows, String winnerId, List<String> lowestIds,
-                boolean tie, BigDecimal saving, String savingText, String highestId) {
+                boolean tie, BigDecimal saving, String savingText, String highestId, String direction) {
             super("compare");
             this.basis = basis;
             this.rows = Collections.unmodifiableList(new ArrayList<>(rows));
@@ -82,6 +83,7 @@ final class VisualPlan {
             this.tie = tie;
             this.saving = saving;
             this.savingText = savingText;
+            this.direction = direction;
             this.highestId = highestId;
         }
 
@@ -344,8 +346,7 @@ final class VisualPlan {
     }
 
     private static String summarizeCompare(Compare compare) {
-        if (compare.duration()) return summarizeDurationCompare(compare);
-        if (compare.time()) return summarizeTimeCompare(compare);
+        if (compare.duration() || compare.time()) return summarizeTemporalCompare(compare);
         boolean perLitre = PER_LITRE.equals(compare.basis);
         String unit = perLitre ? " per litre" : "";
         List<RowValue> rows = compare.rows;
@@ -373,34 +374,15 @@ final class VisualPlan {
             + highest.displayName() + " at " + money(highest.shown, currency) + (perLitre ? "/L" : "") + ".";
     }
 
-    private static String summarizeDurationCompare(Compare compare) {
-        List<RowValue> rows = compare.rows;
-        RowValue longest = null, shortest = null;
-        for (RowValue row : rows) {
-            if (longest == null || row.shown.compareTo(longest.shown) > 0) longest = row;
-            if (shortest == null || row.shown.compareTo(shortest.shown) < 0) shortest = row;
-        }
-        if (longest == null || shortest == null) return null;
-        if (compare.tie) return listNames(rows, compare.lowestIds) + " tie at " + longest.shownText + ".";
-        RowValue winner = compare.row(compare.winnerId);
-        if (winner == null) return null;
-        return winner.displayName() + " is longest at " + winner.shownText + ", " + compare.savingText
-            + " longer than " + shortest.displayName() + " at " + shortest.shownText + ".";
-    }
-
-    private static String summarizeTimeCompare(Compare compare) {
-        List<RowValue> rows = compare.rows;
-        RowValue earliest = null, latest = null;
-        for (RowValue row : rows) {
-            if (earliest == null || row.shown.compareTo(earliest.shown) < 0) earliest = row;
-            if (latest == null || row.shown.compareTo(latest.shown) > 0) latest = row;
-        }
-        if (earliest == null || latest == null) return null;
-        if (compare.tie) return listNames(rows, compare.lowestIds) + " tie at " + earliest.shownText + ".";
-        RowValue winner = compare.row(compare.winnerId);
-        if (winner == null) return null;
-        return winner.displayName() + " is earliest at " + winner.shownText + ", " + compare.savingText
-            + " before " + latest.displayName() + " at " + latest.shownText + ".";
+    private static String summarizeTemporalCompare(Compare compare) {
+        RowValue winner = compare.row(compare.lowestIds.get(0));
+        RowValue other = compare.row(compare.highestId);
+        if (winner == null || other == null) return null;
+        if (compare.tie) return listNames(compare.rows, compare.lowestIds) + " tie at " + winner.shownText + ".";
+        String relation = compare.duration() ? (compare.direction.equals("longest") ? " longer than " : " shorter than ")
+            : (compare.direction.equals("earliest") ? " before " : " after ");
+        return winner.displayName() + " is " + compare.direction + " at " + winner.shownText + ", "
+            + compare.savingText + relation + other.displayName() + " at " + other.shownText + ".";
     }
 
     private static String summarizeChart(Chart chart) {

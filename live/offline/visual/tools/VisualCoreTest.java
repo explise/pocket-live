@@ -340,6 +340,13 @@ public final class VisualCoreTest {
         fails(compare2, frameOf("Pine · 750 ml 1 L · $3.00", "Cedar · 1 L · $3.50"), VisualPlanner.Code.MISSING_EVIDENCE, "ambiguous volume");
         fails(compare2, frameOf("Pine · 750 ml · $3.005", "Cedar · 1 L · $3.50"), VisualPlanner.Code.MISSING_EVIDENCE, "3 decimals price");
         check(VisualPlanner.validate(compare2, frameOf("Pine · 750 ml · $3.00", "Cedar · 1 L · $3.50")).ok(), "baseline comparison ok");
+        for (String v : new String[]{"2 x 500 ml", "2×500ml", "500 ml x 2", "1,000 ml", "1,500 ml"}) {
+            VisualPlan.Compare c = ok(compare2, frameOf("Oat · " + v + " · ₹90", "Soy · 1 L · ₹129"), v).plan.compare();
+            check("n1".equals(c.winnerId) && c.row("n1").volumeMl.intValue() == (v.equals("1,500 ml") ? 1500 : 1000), v);
+        }
+        for (String v : new String[]{"1,50 ml", "2 x 500 ml each", "0 x 500 ml", "2 x 3 x 500 ml", "500 ml x 0"})
+            fails(compare2, frameOf("A · " + v + " · ₹90", "B · 1 L · ₹129"), VisualPlanner.Code.MISSING_EVIDENCE, v);
+        check("n2".equals(ok(compare2.replace("per_litre", "total"), frameOf("A · ₹120", "B · ₹100"), "fares").plan.compare().winnerId), "fares");
         // Rare currency symbols format sensibly.
         VisualPlan.Compare euro = validate("{\"tool\":\"visual\",\"version\":1,\"parts\":[{\"type\":\"compare\",\"basis\":\"total\",\"ids\":[\"n1\",\"n2\"]}]}",
             frameOf("A · 1 L · €2.00", "B · 1 L · €3.00")).plan.compare();
@@ -394,10 +401,19 @@ public final class VisualCoreTest {
         check(VisualPlanner.dismissCommand("Dismiss.") && VisualPlanner.dismissCommand("close it") && VisualPlanner.dismissCommand("clear this"), "dismiss commands");
         check(!VisualPlanner.dismissCommand("dismiss the alarm") && !VisualPlanner.dismissCommand("Close Settings"), "dismiss strict");
         check(VisualPlanner.offlineCommand("Go offline.") && VisualPlanner.offlineCommand("turn off the cloud"), "offline commands");
+        for (String q : new String[]{"stop sharing", "stop sending my screen", "don't share this anymore",
+            "turn off screen sharing", "keep this private", "go off lines", "Please, stop sharing my screen."})
+            check(VisualPlanner.offlineCommand(q), q);
+        for (String q : new String[]{"How do I get past this page?", "Where do I change my delivery address?", "Can I make it by eight?", "What am I looking at?", "What needs my attention here?", "Which costs less?"})
+            check(VisualPlanner.screenDependent(q), q);
+        check(!VisualPlanner.screenDependent("How long does rice take to cook?"), "general duration");
         check(!VisualPlanner.offlineCommand("turn off the lights"), "offline strict");
         check(VisualPlanner.ordinal("the second one", 2) == 1 && VisualPlanner.ordinal("two", 3) == 1 && VisualPlanner.ordinal("last", 3) == 2, "ordinals");
         check(VisualPlanner.ordinal("the fourth one", 3) == -1 && VisualPlanner.ordinal("second and third", 3) == -1
             && VisualPlanner.ordinal("not the second", 3) == -1 && VisualPlanner.ordinal("Express", 2) == -1, "ordinal rejects");
+        check("total".equals(VisualPlanner.requestedBasis("No, I meant the total, not per litre.")), "correct basis");
+        check("per_litre".equals(VisualPlanner.requestedBasis("Actually per liter not the total")), "correct basis back");
+        check(VisualPlanner.requestedBasis("Don't compare the total")==null, "negation");
         check(VisualPlanner.screenDependent("Which is cheaper per litre?"), "dependent cheaper");
         check(VisualPlanner.screenDependent("Compare the total instead."), "dependent compare");
         check(VisualPlanner.screenDependent("Which trains get in before nine?"), "dependent trains");
@@ -525,6 +541,18 @@ public final class VisualCoreTest {
     }
 
     private static void temporalChecks() {
+        String durations = "{\"tool\":\"visual\",\"version\":1,\"parts\":[{\"type\":\"compare\",\"basis\":\"duration\",\"ids\":[\"n1\",\"n2\"]}]}";
+        for (String v : new String[]{"5 min or 30 min", "09:00–09:00", "10–20 min", "5 min + 7 min", "10 min delay"})
+            fails(durations, frameOf("A · " + v, "B · 20 min"), VisualPlanner.Code.MISSING_EVIDENCE, v);
+        check("2 h".equals(ok(durations, frameOf("Bus · 08:00–10:00 · 10 min delay", "Train · 1 h"), "journey").plan.compare().row("n1").shownText), "delay");
+        check("1 h 30 min".equals(ok(durations, frameOf("Bus · 1 h 30 min", "Train · 1 h"), "compound").plan.compare().row("n1").shownText), "compound");
+        String shortest = durations.replace("\"duration\"", "\"duration\",\"direction\":\"shortest\"");
+        String latest = shortest.replace("duration", "time").replace("shortest", "latest");
+        VisualPlan quick = ok(shortest, frameOf("Bus · 2 h","Train · 45 min"), "shortest").plan;
+        check("n2".equals(quick.compare().winnerId) && quick.summary.contains("shortest at 45 min, 1 h 15 min shorter than Bus"), "fastest trip");
+        VisualPlan late = ok(latest, frameOf("Bus · 09:15", "Train · 11:30"), "latest").plan;
+        check("n2".equals(late.compare().winnerId) && late.summary.contains("latest at 11:30, 2 h 15 min after Bus"), "latest arrival");
+        fails(shortest.replace("shortest","latest"), frameOf("A · 1 h","B · 2 h"), VisualPlanner.Code.MALFORMED, "direction mismatch");
         ScreenFrame breaks = frameOf("Morning shift · 10:15–10:30", "Lunch cover · 12:40–13:25", "Afternoon · 15:05–15:35");
         VisualPlanner.Outcome dur = ok("{\"tool\":\"visual\",\"version\":1,\"parts\":["
             + "{\"type\":\"card\",\"title\":\"Longest break\",\"body\":\"Times read from visible rows.\"},"
