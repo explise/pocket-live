@@ -25,7 +25,10 @@ final class AgentTrace {
     }
     void rejected(String reason){failures++;add(reason);}
     boolean triedTap(ScreenBinding screen,String id){
-        return screen!=null && id!=null && usedOnScreen.contains(exactKey(new AgentStep("tap",id,""),screen));
+        if(screen==null || id==null)return false;
+        AgentStep tap=new AgentStep("tap",id,"");
+        Integer attempts=repeatTaps.get(repeatKey(tap,screen));
+        return usedOnScreen.contains(exactKey(tap,screen)) || (attempts!=null && attempts>=MAX_TAP_REPEATS);
     }
     boolean reserve(AgentStep step,ScreenBinding screen){
         if(step==null || step.tool==null) return false;

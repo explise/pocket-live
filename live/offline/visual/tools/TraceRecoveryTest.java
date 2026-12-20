@@ -88,6 +88,7 @@ public final class TraceRecoveryTest {
         }
         check(attempts == 3, "repeat taps across changing digests are bounded");
         ScreenBinding blocked = screen("cosmetic-3", anchor("n1", "Open", 0, "button"));
+        check(trace.triedTap(blocked, "n1"), "do not offer a tap once the repeat budget is spent");
         check(!trace.reserve(tap, blocked), "fourth cosmetic repeat blocked");
         for (int i = 0; i < 3; i++) trace.rejected("Repeated action blocked");
         check(trace.stalled(), "blocked repeat path reaches stall budget");
