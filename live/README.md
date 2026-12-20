@@ -1,4 +1,4 @@
-# Pocket Live 0.76 for Android
+# Pocket Live 0.79 for Android
 
 Pocket Live accepts English speech and text on Android 7+ (com.pocketharness.live). Basic commands run locally. Optional cloud tools can explain accessible screen text, compare items and help edit a whiteboard or draft.
 
@@ -24,11 +24,22 @@ Submit a standalone command from home or from the bar over an unlocked app. “S
 
 Android forwards a request to a compatible Clock app. The app can show its own UI. “Sent to Clock” only indicates handoff. Verify important alarms in Clock. The startup dry run builds example requests and checks extras without starting activities.
 
+## Memory and follow-ups
+
+- Say “Keep listening” in the floating bar for voice follow-ups in the same unlocked window for up to 90 seconds. Say “Stop listening” to end the session.
+- After confirming a visual choice, say “Remember this selection” within 30 seconds. You have two minutes to ask “What's my saved choice?” or “Draft an email from my saved selection”. Say “Forget my saved selection” to clear it sooner.
+- For a fact that should survive a restart, try “Remember that my project is Atlas”, “What is my project?” and “Update memory project to Nova”. Say “Draft an email from memory project” to review an unsent draft. Open **Memory** on the home screen to review or delete entries.
+- Saved facts use Android app-private preferences without extra encryption. Avoid storing secrets. A draft you open in another app can share its contents with that app.
+
 ## Cloud tools and privacy
 
 To try cloud assistance, configure your own provider and API key in DeepSeek settings. Provider requests can include your commands. Enable screen text only when you want to send accessible screen content to the provider. Test with a sample list such as “Oats 750 ml ₹90” and “Soy 1 L ₹129” and ask “Which gives me more for my money?” Check quantities and times yourself, especially multipacks and time ranges.
 
 Use settings to turn screen text off again. The local “go offline” command has limited wording support. Avoid sensitive screens, payments and destructive commands. Accessibility can read screen content and act on controls. Check which field is focused before dictating text.
+
+## Release status
+
+This is a development build. The [AndroidWorld runner](offline/world/README.md) checks typed goals on a disposable emulator. It does not measure microphone accuracy or conversation latency. Use the [latency fixture](offline/device/latency/README.md) for speech timing. Before release, verify live provider authentication, recovery from failed actions, microphone behavior on physical devices and the release signing process.
 
 ## Rebuild and verify
 
