@@ -1,4 +1,6 @@
-# Pocket Live 0.80 for Android
+# Pocket Live 0.80 · Android guide
+
+[Overview](../README.md) · [Build](#rebuild-and-verify) · [Privacy](#cloud-tools-and-privacy) · [Release checks](RELEASE.md)
 
 Pocket Live accepts English speech and text on Android 7+ (com.pocketharness.live). Basic commands run locally. Optional cloud tools can explain accessible screen text, compare items and help edit a whiteboard or draft.
 
@@ -56,7 +58,7 @@ On Linux, install JDK 17, Android SDK platform 35 and Build Tools 35.0.0. Set AN
     bash offline/device/build-test.sh
     bash offline/fixture/build.sh
 
-The first build downloads checksum-verified public Vosk English speech files and Android libraries including ONNX Runtime into offline/deps. It synthesizes audio cues locally and packages PocketHarness.apk with a local debug key. Use a clean checkout and keep this key private. An APK signed with a different key cannot update an existing installation.
+The first build downloads checksum-verified public Vosk English speech files and Android libraries including ONNX Runtime into offline/deps. It synthesizes audio cues locally and packages `live/PocketHarness.apk` with a local debug key. Use a clean checkout and keep this key private. An APK signed with a different key cannot update an existing installation.
 
 The six tool prompts ship as text. Model weights, training data and optional test datasets are excluded. The public build lacks the private parser, learned planning and reply assets and optional Whisper preview. Some workflows require these assets. Without steps.bin, the app uses deterministic checks for labeled screen steps and switches. The JVM suite always exercises this fallback and tests the optional classifier when present.
 
@@ -64,4 +66,4 @@ The last two commands compile test APKs. Run device and visual evaluations only 
 
 ## Third-party files
 
-The original Android app is based on https://github.com/explise/pocket-harness at 8de8a81. Runtime licenses and checksums are in offline/NOTICE.txt, offline/Apache-2.0.txt, offline/JNA-LICENSE and offline/pack.py. Vosk model small-en-us-0.15 is distributed by Alpha Cephei at https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip. The Vosk Android 0.3.75 and JNA 5.18.1 Android archives are from Maven Central.
+Pocket Live builds on [the original Android app at 8de8a81](https://github.com/explise/pocket-live/tree/8de8a81). Runtime licenses and checksums are in offline/NOTICE.txt, offline/Apache-2.0.txt, offline/JNA-LICENSE and offline/pack.py. Vosk model small-en-us-0.15 is distributed by Alpha Cephei at https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip. The Vosk Android 0.3.75 and JNA 5.18.1 Android archives are from Maven Central.
