@@ -34,8 +34,46 @@ final class LiveRules {
         return text.trim().toLowerCase(Locale.ROOT).replaceFirst("[.?!]+$","")
             .matches("what can i tap( here)?|what (buttons|options|controls) (are there|are visible|do i have)|(?:show|list|name) (?:the |my |visible )?(buttons|options|controls)");
     }
+    static boolean startTalk(String text) {
+        return text!=null && text.trim().toLowerCase(Locale.ROOT)
+            .matches("(?:please )?(?:keep listening|stay with me|start (?:a )?conversation|start voice follow[- ]?ups)[.!]?");
+    }
+    // A spoken opt-in stays in one unlocked application window. A long press keeps
+    // the original three-turn limit. Neither mode can renew itself.
+    static final class Conversation {
+        static final long MAX_MS=90_000L;
+        private String target="";
+        private long expires;
+        private int left;
+        boolean active(){return left>0;}
+        boolean continuous(){return left==Integer.MAX_VALUE;}
+        int turn(){return continuous()?0:4-left;}
+        boolean start(String origin,boolean continuous,boolean locked,long now){
+            clear();
+            if(!canResume(origin,origin,1,locked))return false;
+            target=origin;
+            left=continuous?Integer.MAX_VALUE:3;
+            expires=now+MAX_MS;
+            return true;
+        }
+        boolean valid(String window,boolean locked,long now){
+            return now<expires && canResume(target,window,left,locked);
+        }
+        boolean advance(String window,boolean locked,long now){
+            if(!valid(window,locked,now)){clear();return false;}
+            if(!continuous())left--;
+            if(!active()){clear();return false;}
+            return true;
+        }
+        void clear(){left=0;expires=0;target="";}
+    }
+    static boolean canResume(String original,String current,int turnsLeft,boolean locked) {
+        return !locked && turnsLeft>0 && original!=null && !original.isEmpty()
+            && original.equals(current) && !systemPrompt(original);
+    }
     static boolean endTalk(String text) {
-        return text.trim().toLowerCase(Locale.ROOT).matches("(stop|cancel|stop listening|that's all|that’s all)[.!]?");
+        return text!=null && text.trim().toLowerCase(Locale.ROOT).matches(
+            "(?:please )?(?:stop|cancel|stop listening|end (?:the )?conversation|pause listening|that's all|that’s all)(?: please)?[.!]?");
     }
 
     static String pointLabel(String text) {

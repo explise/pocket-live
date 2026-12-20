@@ -1,6 +1,40 @@
 package com.pocketharness.live;
 public final class LiveRulesTest {
     public static void main(String[] args) {
+        assert LiveRules.startTalk("Please keep listening.");
+        LiveRules.Conversation talk=new LiveRules.Conversation();
+        String win="app / 10";
+        assert !talk.active();
+        assert !talk.start(win,true,true,1);
+        assert !talk.start("com.android.permissioncontroller / 3",true,false,1);
+        assert talk.start(win,true,false,100);
+        assert talk.continuous();
+        for(int i=1;i<=12;i++)assert talk.advance(win,false,100+i*1000);
+        assert talk.valid(win,false,100+LiveRules.Conversation.MAX_MS-1);
+        assert !talk.advance(win,false,100+LiveRules.Conversation.MAX_MS);
+        assert !talk.active();
+        assert talk.start(win,true,false,0);
+        assert !talk.advance("app / 11",false,1000) && !talk.active();
+        assert talk.start(win,true,false,0);
+        assert !talk.advance(win,true,1000) && !talk.active();
+        assert talk.start(win,false,false,0) && talk.turn()==1;
+        assert talk.advance(win,false,10) && talk.turn()==2;
+        assert talk.advance(win,false,20) && talk.turn()==3;
+        assert !talk.advance(win,false,30) && !talk.active();
+        assert talk.start(win,true,false,100);
+        talk.clear();
+        assert !talk.advance(win,false,101);
+        for(String command:new String[]{"Stop","end the conversation","Please stop listening.","pause listening","that's all"})
+            assert LiveRules.endTalk(command):command;
+        for(String command:new String[]{"don't stop","do not stop listening","stop sending my screen","stop sign","stop speaking"})
+            assert !LiveRules.endTalk(command):command;
+        assert !LiveRules.startTalk("Don't keep listening");
+        assert !LiveRules.startTalk("Keep listening and send a message");
+        assert LiveRules.canResume("app / 1","app / 1",1,false);
+        assert !LiveRules.canResume("app / 1","app / 1",0,false);
+        assert !LiveRules.canResume("app / 1","app / 2",1,false);
+        assert !LiveRules.canResume("app / 1","app / 1",1,true);
+        assert !LiveRules.canResume("","",1,false);
         assert Ordinal.index("the second one",2)==1;
         assert Ordinal.index("Number three",3)==2;
         assert Ordinal.index("last",4)==3;
