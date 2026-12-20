@@ -147,7 +147,7 @@ build = ROOT / "build"
 script = (ROOT / "build.sh").read_text()
 script = script.replace('SRC="$ROOT/apk-project"', f'SRC="{out}"')
 script = script.replace('OUT="$ROOT/build"', f'OUT="{build}/visual-harness-build"')
-script = script.replace('-version-name "0.79.0-live"', '-version-name "0.79.0-visualtest"')
+script = script.replace('-version-name "0.80.0-live"', '-version-name "0.80.0-visualtest"')
 script = script.replace('$ROOT/PocketHarness.apk', f'{build}/VisualHarness.apk')
 harness_script = ROOT / "build-visual-harness.sh"
 harness_script.write_text(script)

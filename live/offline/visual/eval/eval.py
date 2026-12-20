@@ -1458,7 +1458,7 @@ def main():
         "suite": "visual-acceptance",
         "device": args.serial,
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "build": "0.79.0-visualtest (isolated harness; scripted provider transport, no live network)",
+        "build": "0.80.0-visualtest (isolated harness; scripted provider transport, no live network)",
         "harness": "com.pocketharness.live -visualtest with test-only TestHook receiver",
         "executed": len(results),
         "passed": passed,

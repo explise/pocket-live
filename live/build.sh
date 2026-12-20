@@ -6,10 +6,35 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TC="$ROOT/../toolchain"
 SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$TC/sdk}}"
 BT="${ANDROID_BUILD_TOOLS:-$SDK/build-tools/35.0.0}"
-PLATFORM="$SDK/platforms/android-35/android.jar"
+PLATFORM="$SDK/platforms/android-36/android.jar"
+if [ ! -f "$PLATFORM" ]; then PLATFORM="$SDK/platforms/android-35/android.jar"; fi
 if [ ! -f "$PLATFORM" ]; then PLATFORM="$SDK/platforms/android-34/android.jar"; fi
 SRC="$ROOT/apk-project"
 OUT="$ROOT/build"
+
+MODE="${1:-debug}"
+if [[ $# -gt 1 || ( "$MODE" != debug && "$MODE" != release ) ]]; then
+    echo "Usage: bash build.sh [debug|release]" >&2
+    exit 2
+fi
+APK="$ROOT/PocketHarness.apk"
+if [[ "$MODE" == release ]]; then
+    umask 077
+    : "${POCKET_RELEASE_KEYSTORE:?External release keystore required}"
+    : "${POCKET_RELEASE_ALIAS:?Explicit release alias required}"
+    : "${POCKET_RELEASE_STORE_PASS:?Release store password required}"
+    : "${POCKET_RELEASE_CERT_SHA256:?Expected release certificate SHA-256 required}"
+    KS="$(realpath -e "$POCKET_RELEASE_KEYSTORE")"
+    if [[ ! -f "$KS" || "$KS" == "$ROOT"/../* || "$KS" == "$(dirname "$ROOT")/"* ||
+          "${KS##*/}" == debug.keystore || "${POCKET_RELEASE_ALIAS,,}" == androiddebugkey ||
+          "${BOARD_SPEECH:-}" == 1 || "$SRC" != "$ROOT/apk-project" ]]; then
+        echo 'Release requires an external signing identity and the standard app source.' >&2
+        exit 2
+    fi
+    APK="$OUT/PocketLive-release.apk"
+fi
+# Only the signer needs access to passwords.
+export -n POCKET_RELEASE_STORE_PASS POCKET_RELEASE_KEY_PASS
 
 if [ -d "$TC/jdk" ]; then export JAVA_HOME="$TC/jdk"; fi
 if [ -z "${JAVA_HOME:-}" ]; then JAVA_HOME="$(dirname "$(dirname "$(readlink -f "$(command -v javac)")")")"; export JAVA_HOME; fi
@@ -30,8 +55,8 @@ mkdir -p gen
     -o unsigned.apk \
     -I "$PLATFORM" \
     --manifest "$SRC/AndroidManifest.xml" -A "$SRC/assets" \
-    --min-sdk-version 24 --target-sdk-version 34 \
-    --version-code 93 --version-name "0.79.0-live" \
+    --min-sdk-version 24 --target-sdk-version 36 \
+    --version-code 94 --version-name "0.80.0-live" \
     --auto-add-overlay \
     --java gen \
     compiled.zip
@@ -63,8 +88,20 @@ fi
 
 python3 "$ROOT/offline/pack.py" full.apk
 echo "[5/6] zipalign"
-"$BT/zipalign" -f -p 4 full.apk aligned.apk
+"$BT/zipalign" -f -P 16 4 full.apk aligned.apk
 
+if [[ "$MODE" == release ]]; then
+    echo "[6/6] check, sign and verify release"
+    python3 "$ROOT/offline/verify.py" aligned.apk --unsigned-release --build-tools "$BT"
+    POCKET_RELEASE_STORE_PASS="$POCKET_RELEASE_STORE_PASS" \
+    POCKET_RELEASE_KEY_PASS="${POCKET_RELEASE_KEY_PASS:-$POCKET_RELEASE_STORE_PASS}" \
+    "$BT/apksigner" sign --ks "$KS" --ks-key-alias "$POCKET_RELEASE_ALIAS" \
+        --ks-pass env:POCKET_RELEASE_STORE_PASS --key-pass env:POCKET_RELEASE_KEY_PASS \
+        --v4-signing-enabled false --out candidate.apk aligned.apk
+    python3 "$ROOT/offline/verify.py" candidate.apk --release --build-tools "$BT"
+    mv candidate.apk "$APK"
+    sha256sum "${APK##*/}" > "$APK.sha256"
+else
 echo "[6/6] sign (debug keystore)"
 KS="${POCKET_KEYSTORE:-$ROOT/debug.keystore}"
 if [[ -z "${POCKET_KEYSTORE:-}" && ! -f "$KS" ]]; then
@@ -75,9 +112,10 @@ fi
 test -f "$KS"
 export POCKET_KEYSTORE_PASS="${POCKET_KEYSTORE_PASS:-android}"
 "$BT/apksigner" sign --ks "$KS" --ks-pass env:POCKET_KEYSTORE_PASS --key-pass env:POCKET_KEYSTORE_PASS --ks-key-alias "${POCKET_KEY_ALIAS:-androiddebugkey}" \
-    --out "$ROOT/PocketHarness.apk" aligned.apk
-"$BT/apksigner" verify "$ROOT/PocketHarness.apk"
+    --out "$APK" aligned.apk
+"$BT/apksigner" verify "$APK"
+fi
 
 echo ""
-echo "BUILD OK → $ROOT/PocketHarness.apk"
-ls -la "$ROOT/PocketHarness.apk"
+echo "BUILD OK → $APK"
+ls -la "$APK"
