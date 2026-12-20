@@ -114,6 +114,12 @@ final class HarnessTransport implements VisualGateway.Transport {
             }
             JSONArray items=input.getJSONArray("items");
             JSONObject step=new JSONObject().put("tool","stop");
+            if(req.contains("forecast") && !input.has("clarifications")){
+                step=new JSONObject().put("tool","ask").put("text","Which forecast should I look for?");
+                TestHook.append(ctx,log.put("decision",step));
+                return step.toString();
+            }
+            if(input.has("clarifications"))req+=" "+input.getJSONArray("clarifications").getJSONObject(0).getString("answer").toLowerCase(Locale.ROOT);
             if(req.contains("play"))step.put("tool","search_app").put("text","popular videos");
             String history=input.getJSONArray("history").toString();
             for(int i=0;i<items.length();i++){

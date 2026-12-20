@@ -18,7 +18,7 @@ GOALS = [('Open Fixture Video and find Aurora', 'Aurora forecast'),
 LABELS = {'Fixture Video', 'Browse', 'Ocean trailer sponsored 3 minutes', 'Subscribe',
           'Wrong path', 'Sky atlas', 'Library', 'History', 'Catalog', 'Search', 'Aurora forecast',
           'No sky data', 'Results for popular videos', 'Ocean waves 8 minutes 200 views', 'Play', 'Pause'}
-TOOLS = {'wait','stop','back','tap','search','search_app','scroll','finish'}
+TOOLS = {'ask','wait','stop','back','tap','search','search_app','scroll','finish'}
 session = requests.Session()
 session.trust_env = False
 

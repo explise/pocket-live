@@ -22,3 +22,9 @@ Run `python3 offline/device/video/live_model.py` immediately after a successful 
 With provider screen sharing enabled, the controller can inspect the requested app, choose labeled navigation targets, type a literal search phrase into an empty recognized search field, scroll in supported directions, go back after an observed navigation step, wait, stop, or report a visible result. The app verifies playback separately. Local shortcuts and the older offline selection path still work without cloud access.
 
 Each task stays in a single app. Its context contains at most six recent outcomes. Repeating the same operation on an unchanged screen is blocked. Three failed or unchanged steps, 16 decisions, 90 seconds, cancellation, lock, an unexpected app change or loss of consent can end the run. Image opt-in permits a numbered app image when the screen changes. Screen data can contain personal information. Keep sharing disabled on private screens.
+
+## Clarifications
+
+After the scripted replay run `bash offline/device/video/clarify.sh` on the same disposable emulator. It checks that the agent pauses for a forecast choice, keeps a mock private code out of provider input, uses a decoded voice answer to finish the original request, and stops on cancellation or a switch to another app. The script uses synthetic text and decoded transcripts. It does not turn on a real microphone.
+
+On a phone with provider screen sharing enabled, a task can ask up to three distinct questions. Each answer has its own 90-second timeout while the task clock is paused. A spoken request can use local speech output and one microphone follow-up if available. Typed replies work from the floating bar. Answers are sent to the configured provider as task context and can refine a search. They cannot authorize sensitive actions or change the target app.
