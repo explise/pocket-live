@@ -1,42 +1,62 @@
-# Pocket Live
+<h1 align="center"><img src="design/live/identity/header.svg" width="100%" alt="Pocket Live"></h1>
 
-**An Android assistant you can talk to while you work.**
+<p align="center"><strong>A voice and text agent for Android that works across your apps.</strong></p>
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="live/README.md">Android guide</a> ·
+  <a href="#privacy-and-control">Privacy</a> ·
+  <a href="#build-and-test">Build and test</a> ·
+  <a href="live/README.md#release-status">Release status</a>
+</p>
 
-Ask Pocket Live to highlight a control, turn a spoken idea into a checklist, or carry a choice from one app into an email draft. It understands English voice and text. Everyday commands and speech recognition run on your phone.
+Ask Pocket Live to find a setting, compare what’s on screen, or turn notes into an email draft. A floating bar keeps the conversation in the app you’re using. You can also run everyday commands directly from Pocket Live.
 
-[Get started](live/README.md#start-here) · [Build for Android](#build-for-android) · [Privacy](#what-stays-on-your-phone) · [Testing](#testing)
+**Developer preview · Android 7+ · English**<br>
+Basic commands and speech recognition run on your phone. Cloud assistance is optional.
 
-## From a whiteboard to a draft
+## Quick start
 
-> **You** · Start a new whiteboard called Movie Night.<br>
-> **You** · Pick a movie by Friday.<br>
-> **You** · Change the last note to meet at seven.<br>
-> **You** · Save the board.<br>
-> **You** · Draft an email from note one.
+1. [Build and install the preview](#build-and-test). Open Pocket Live and type **“What’s my battery level?”** No API key or Accessibility access is needed for this command.
+2. Tap the microphone and say **“Start a timer for 15 minutes.”** Check Clock to confirm the timer started.
+3. For cross-app control, tap **Float over apps**, review the requested access, and enable Pocket Live in Android Accessibility. Return to Pocket Live and tap **Float over apps** again.
+4. Open Settings and ask **“What can I tap?”** If Display is listed, say **“Highlight Display”** and then **“Tap it.”**
 
-Pocket Live opens a draft with the corrected note. Review it before handing it to your mail app. You can come back later with “Show my Movie Night board.”
+## What you can do
 
-## Over another app
+| Task | Try saying | How it works |
+| --- | --- | --- |
+| Navigate an app | “Open Clock then tap Timer” | Opens the app and looks for a labeled control using Accessibility. |
+| Find a setting | “Scroll down until you find Sound” | Scrolls through the current view and highlights the match. |
+| Search nearby | “Find coffee near me” | Hands the search to a compatible maps app. |
+| Control media | “Pause music” or “Set volume to 40 percent” | Uses Android media controls. Playback depends on the active player. |
+| Compare prices | “Which gives me more for my money?” | With cloud assistance and screen text enabled, compares visible prices and quantities. |
+| Reuse a choice | “Remember this selection” → “Draft an email from my saved selection” | Keeps a confirmed choice for two minutes and opens an unsent draft for review. |
+| Recall a fact | “Remember that my project is Atlas” → “What is my project?” | Saves the fact on your phone. Review or delete it in **Memory**. |
 
-Tap **Float over apps** and enable Accessibility to use the floating bar. It reads the labels Android exposes, so it can point at a control, offer choices or highlight a comparison without taking a screenshot.
+### From a spoken idea to an email
 
-With screen text enabled for your chosen provider, open a sample list with two cartons priced at ₹90 for 750 ml and ₹129 for one litre. Ask **“Which gives me more for my money?”** The expected comparison is ₹120 versus ₹129 per litre. Check the highlighted quantities before acting.
+> **You**   Start a new whiteboard called Movie Night.<br>
+> **You**   Pick a movie by Friday.<br>
+> **You**   Change the last note to meet at seven.<br>
+> **You**   Save the board.<br>
+> **You**   Draft an email from note one.
 
-## More things to try
+Review the corrected draft, choose a mail app, and add a recipient. You decide when to send it.
 
-| Say | What happens |
-| --- | --- |
-| “Open a whiteboard” | Start a board and dictate notes. |
-| “What can I tap?” → “Highlight Display” | The floating bar marks a matching control in Settings. |
-| “Remember this selection” → “Draft an email from my saved selection” | Carry a confirmed choice across apps for two minutes and review an unsent draft. |
-| “Remember that my project is Atlas” → “What is my project?” | Save a fact locally and recall it after restarting. |
-| “Start a timer for 15 minutes” | Send the request to a compatible Clock app. Verify the timer there. |
+For hands-free follow-ups in the floating bar, say **“Keep listening.”** The session lasts up to 90 seconds in the same unlocked window. Say **“Stop listening”** to end it.
 
-For hands-free follow-ups, say **“Keep listening”** in the floating bar. The session stays in the same unlocked window for up to 90 seconds. Say **“Stop listening”** to end it.
+## Privacy and control
 
-## Build for Android
+- **Microphone** is optional. Speech recognition runs locally with bundled Vosk. You can always type.
+- **Accessibility** lets Pocket Live read exposed text and controls, tap, scroll, and enter text. Check the focused field before dictating. Avoid sensitive screens. Some apps expose too little information for reliable control.
+- **Cloud assistance** sends requests to the provider you configure, DeepSeek or OpenCode Go. Commands can include transcribed speech. Enable screen text in settings only when you want to share accessible screen content.
+- **Memory** stores saved facts locally. Version 0.79 uses app-private preferences without extra encryption. Keep secrets out of saved facts.
 
-Pocket Live is a development build for Android 7 and newer. The active project is in [live/](live/). Follow the [Linux prerequisites](live/README.md#rebuild-and-verify), then run
+See the [provider and privacy guide](live/README.md#cloud-tools-and-privacy) for configuration and key removal.
+
+## Build and test
+
+The active Android project is in [live/](live/). Follow the [Linux setup instructions](live/README.md#rebuild-and-verify) for JDK 17, the Android SDK, and speech dependencies.
 
 ```sh
 git clone https://github.com/explise/pocket-live.git
@@ -46,31 +66,21 @@ python3 offline/verify.py
 bash offline/check.sh
 ```
 
-The debug APK is `live/PocketHarness.apk`. The filename and Android package `com.pocketharness.live` retain their original names. The build downloads the public Vosk speech model and Android libraries. Private model weights, API keys and signing files stay outside Git.
+The first build downloads public speech files and Android libraries. The repository excludes private model weights and training data. Some workflows depend on optional assets.
 
-## What stays on your phone
+To install the debug build on a connected test device with USB debugging enabled, run this from `live/`.
 
-- **Voice** uses local Vosk recognition. You can type without granting microphone access.
-- **Memory** stores saved facts locally. Avoid saving secrets. Open Memory to review, edit or delete entries.
-- **Screen controls** require Android Accessibility. Read the disclosure before enabling them. Disable Pocket Live in Android Accessibility settings to turn them off.
-- **Cloud assistance** is optional. DeepSeek or OpenCode Go can receive your request and, if enabled, visible screen text. Avoid sensitive screens. [Manage providers and sharing](live/README.md#cloud-tools-and-privacy).
+```sh
+adb install -r PocketHarness.apk
+```
 
-## Inside the 0.80 preview
+The APK retains its original filename. The Android package is `com.pocketharness.live`. Updating an existing installation requires the same signing key.
 
-The 0.80 test build adds encrypted memory, revocable accessibility consent and a fallback for verified screen steps without a private model. Its speech decoder recognized the same recorded “Open Clock” command in ten trials on a Samsung SM-A176B running Android 16. Live microphone accuracy still needs testing.
-
-The public 0.79 build uses app-private storage for saved facts without the extra encryption. Some multi-step actions require optional model files. Check your version before storing personal information.
-
-## Testing
-
-Screen controls depend on the labels and actions exposed by each Android app. Test with synthetic data first. Check important alarms, drafts and settings in the destination app.
-
-| What to check | Guide |
+| Developer resource | Purpose |
 | --- | --- |
-| Typed task completion on a disposable emulator | [AndroidWorld](live/offline/world/README.md) |
-| Speech startup and decoding delay | [Device latency](live/offline/device/latency/README.md) |
-| Cloud access and local storage | [Privacy guide](live/README.md#cloud-tools-and-privacy) |
+| [AndroidWorld](live/offline/world/README.md) | Measure typed task completion on a disposable emulator. |
+| [Speech latency](live/offline/device/latency/README.md) | Measure recognition startup and decoding time. |
+| [Release status](live/README.md#release-status) | Review the remaining checks before distribution. |
+| [Project logo](design/live/identity/app-icon.svg) | View the scalable Pocket Live icon. |
 
-## Project history
-
-Pocket Live grew out of [Pocket Harness](LEGACY.md). The root-level Android project and its [HTTP examples](API-CURL.md) describe that earlier app. See [third-party notices](live/README.md#third-party-files) and the [MIT license declaration](package.json).
+Pocket Live grew out of [Pocket Harness](LEGACY.md). The root Android project and [HTTP examples](API-CURL.md) belong to that earlier app. See the [MIT license declaration](package.json) and [third-party notices](live/README.md#third-party-files).
