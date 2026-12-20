@@ -25,45 +25,72 @@ final class Speech {
     void finish(){stopping=true;}
     private void complete(String s){if(!ended)listener.failed(s);}
     private void record(){
-        if(ended) return;
+        if(ended)return;
         AudioRecord mic=null;
-        // Draft review keeps the original local recognizer for addresses and handoff.
-        try(SpeechStream r=new SpeechStream(Offline.speech(activity.getApplicationContext()),
-                activity instanceof DraftActivity?null:activity.getApplicationContext().getAssets())){
-            active=r;
+        try{
+            android.content.Context context=activity.getApplicationContext();
+            // Run optional model initialization in parallel with the local Vosk load.
+            // Draft addresses never enter the secondary recognizer.
+            android.content.res.AssetManager assets=activity instanceof DraftActivity?null:context.getAssets();
+            StreamingWhisper.prepare(assets);
+            org.vosk.Model model=Offline.speech(context);
             if(ended || stopping){activity.runOnUiThread(() -> complete("Voice paused"));return;}
             int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
             mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,Math.max(32000,min));
+                AudioFormat.ENCODING_PCM_16BIT,Math.max(64000,min));
+            if(ended || stopping){activity.runOnUiThread(() -> complete("Voice paused"));return;}
+            if(MicAvailability.busy(activity,null))throw new IllegalStateException();
+            // Buffer the first syllables while constructing this turn's fresh recognizer.
             mic.startRecording();
-            if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING) throw new IllegalStateException();
-            activity.runOnUiThread(() -> {if(!ended) listener.status("Listening · English");});
-            short[] samples=new short[1600];
-            long deadline=SystemClock.elapsedRealtime()+10000;
-            String last="";
+            if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException();
+            activity.runOnUiThread(() -> {if(!ended && !stopping)listener.status("Listening · English");});
+            try(SpeechStream r=new SpeechStream(model,assets)){
+                active=r;
+                if(ended)return;
+                capture(mic,r);
+            }
+        }catch(Exception|LinkageError error){
+            activity.runOnUiThread(() -> complete("Offline voice unavailable · Tap to type"));
+        }finally{
+            active=null;
+            if(mic!=null)mic.release();
+        }
+    }
+    private void capture(AudioRecord mic,SpeechStream r)throws Exception{
+        // 50 ms chunks bound the time spent waiting in read after cancellation.
+        short[] samples=new short[800];
+        long deadline=SystemClock.elapsedRealtime()+10000;
+        long nextCheck=0;
+        String last="";
+        try{
             while(!ended && !stopping && SystemClock.elapsedRealtime()<deadline){
                 int n=mic.read(samples,0,samples.length);
-                if(n<=0) throw new IllegalStateException();
+                if(ended)return;
+                if(n<=0)throw new IllegalStateException();
+                long now=SystemClock.elapsedRealtime();
+                if(now>=nextCheck){
+                    if(MicAvailability.busy(activity,mic))throw new IllegalStateException();
+                    nextCheck=now+1000;
+                }
                 if(r.accept(samples,n))break;
                 String partial=r.partial();
                 if(!partial.isEmpty() && !partial.equals(last)){
-                    last=partial; deadline=SystemClock.elapsedRealtime()+6000;
-                    activity.runOnUiThread(() -> {if(!ended) listener.partial(partial);});
+                    last=partial;deadline=now+6000;
+                    activity.runOnUiThread(() -> {if(!ended && !stopping)listener.partial(partial);});
                 }
             }
             if(ended)return;
+            if(MicAvailability.busy(activity,mic))throw new IllegalStateException();
             mic.stop();
             String text=r.finish();
             activity.runOnUiThread(() -> {
-                if(ended) return;
+                if(ended)return;
+                if(MicAvailability.busy(activity,null)){complete("Voice paused");return;}
                 if(text.isEmpty()){complete("No speech detected · Tap to type");return;}
                 listener.done(text);
             });
-        } catch(Exception|LinkageError error){
-            activity.runOnUiThread(() -> complete("Offline voice unavailable · Tap to type"));
-        } finally {
-            active=null;
-            if(mic!=null) mic.release();
+        }finally{
+            java.util.Arrays.fill(samples,(short)0);
         }
     }
- }
+}

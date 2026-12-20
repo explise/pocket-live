@@ -48,18 +48,27 @@ final class BoardMic {
         try(Recognizer decoder=new Recognizer(Offline.speech(owner.getApplicationContext()),16000);
             BoardSpeech speech=diagram?new BoardSpeech(owner.getAssets()):null){
             if(ended)return;
+            if(MicAvailability.busy(owner,null))throw new IllegalStateException();
             int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
             mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,Math.max(64000,min));
+            if(ended)return;
             mic.startRecording();
             if(mic.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException();
             post(owner::ready);
             short[] data=new short[800];
             long end=SystemClock.elapsedRealtime()+180000,quiet=SystemClock.elapsedRealtime()+18000;
+            long nextCheck=0;
             String last="";int seen=epoch,commandTurn=-1;
             while(!ended && !finish && SystemClock.elapsedRealtime()<Math.min(quiet,end)){
+                long now=SystemClock.elapsedRealtime();
+                if(now>=nextCheck){
+                    if(MicAvailability.busy(owner,mic))throw new IllegalStateException();
+                    nextCheck=now+500;
+                }
                 int turn=epoch;
                 int n=mic.read(data,0,data.length);
+                if(ended)return;
                 if(n<=0)throw new IllegalStateException();
                 if(turn!=epoch || (turn&1)!=0 || seen!=turn){
                     if(seen!=epoch){
@@ -103,10 +112,12 @@ final class BoardMic {
                 if(boundary && BoardNotes.stop(text)){post(()->owner.finishSpeech(text));return;}
                 if(boundary){
                     String finalText=speech==null?text:speech.refine(text);
+                    if(MicAvailability.busy(owner,mic))throw new IllegalStateException();
                     deliver(turn,()->owner.commit(finalText));
                 }else deliver(turn,()->owner.partial(text));
             }
             if(ended)return;
+            if(MicAvailability.busy(owner,mic))throw new IllegalStateException();
             String rest=held() || seen!=epoch?"":new JSONObject(decoder.getFinalResult()).optString("text").trim();
             post(()->{
                 if(BoardNotes.stop(rest)){owner.finishSpeech(rest);return;}

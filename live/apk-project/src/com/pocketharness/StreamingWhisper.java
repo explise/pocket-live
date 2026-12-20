@@ -13,8 +13,8 @@ import java.util.regex.Pattern;
  */
 final class StreamingWhisper implements AutoCloseable {
     private static final int RATE=16000;
-    private static final int QUIET=RATE/5;
-    private static final long FINAL_WAIT_MS=350;
+    private static final int QUIET=RATE/10;
+    static final long FINAL_WAIT_MS=120;
     private static final ScheduledThreadPoolExecutor WORK=new ScheduledThreadPoolExecutor(1);
     static {WORK.setRemoveOnCancelPolicy(true);}
     // Model and expiry are accessed only by WORK. The mel calculator is stateful.
@@ -35,42 +35,53 @@ final class StreamingWhisper implements AutoCloseable {
             expireLater();
         }catch(Exception|LinkageError|OutOfMemoryError failure){unavailable=true;}
     }
-    static StreamingWhisper optional(AssetManager assets){
-        if(assets==null || unavailable)return null;
+    // The packaged assets do not change during the lifetime of this process.
+    private static volatile Boolean packaged;
+    private static boolean present(AssetManager assets){
+        if(assets==null || unavailable)return false;
+        Boolean found=packaged;
+        if(found!=null)return found;
         try{
-            if(!Arrays.asList(assets.list("")).contains("encoder.onnx"))return null;
-            return new StreamingWhisper(assets);
-        }catch(Exception|LinkageError ignored){return null;}
+            boolean exists=Arrays.asList(assets.list("")).contains("encoder.onnx");
+            packaged=exists;
+            return exists;
+        }catch(Exception|LinkageError ignored){return false;}
+    }
+    static void prepare(AssetManager assets){
+        if(present(assets))WORK.execute(()->warm(assets));
+    }
+    static StreamingWhisper optional(AssetManager assets){
+        return present(assets)?new StreamingWhisper(assets):null;
     }
 
     private final AssetManager assets;
-    private volatile boolean closed;
+    private volatile boolean closed,decoding;
     private volatile Future<String> pending;
     private int voiced,latestVoice,covered,submittedAt;
     private String preview="";
     int submitted,completed,timeouts;
     private StreamingWhisper(AssetManager assets){
         this.assets=assets;
-        WORK.execute(()->{if(!closed)warm(assets);});
+
     }
     private void submit(short[] history,int n){
         if(closed || unavailable || voiced<RATE/5 || latestVoice<=covered)return;
         Future<String> old=pending;
         if(old!=null && !old.isDone())return;
         short[] snapshot=Arrays.copyOf(history,n);
-        final int end=latestVoice;
-        covered=end;submittedAt=n;submitted++;
+        covered=latestVoice;submittedAt=n;submitted++;
         pending=WORK.submit(()->{
             try{
                 if(closed || unavailable)return "";
                 if(model==null)warm(assets);
                 if(closed || model==null)return "";
                 expireLater();
+                decoding=true;
                 return model.run(snapshot,()->closed);
             }catch(Exception|LinkageError|OutOfMemoryError failure){
                 unavailable=true;
                 return "";
-            }finally{Arrays.fill(snapshot,(short)0);}
+            }finally{decoding=false;Arrays.fill(snapshot,(short)0);}
         });
         if(closed)pending.cancel(false);
     }
@@ -108,18 +119,16 @@ final class StreamingWhisper implements AutoCloseable {
     String finish(short[] history,int n,String vosk){
         if(closed || unavailable || !eligible(vosk))return vosk;
         harvest();
-        if(covered<latestVoice){
-            // Never recycle a prefix that predates the final words.
-            if(pending!=null)return vosk;
-            submit(history,n);
-        }
+        // No new work at the endpoint. Only an already-running decode that covers
+        // the last voiced frame can improve the response within the latency budget.
         if(covered!=latestVoice || covered==0)return vosk;
         Future<String> pass=pending;
         if(pass!=null){
+            if(!decoding && !pass.isDone())return vosk;
             try{
                 pass.get(FINAL_WAIT_MS,TimeUnit.MILLISECONDS);
                 harvest();
-            }catch(TimeoutException e){timeouts++;return vosk;}
+            }catch(TimeoutException e){timeouts++;close();return vosk;}
             catch(InterruptedException e){Thread.currentThread().interrupt();return vosk;}
             catch(ExecutionException|CancellationException e){return vosk;}
         }
