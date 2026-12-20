@@ -20,6 +20,7 @@ __pycache__/
 local.properties
 *.log
 !/apk-project/assets/planner.txt
+!/apk-project/assets/action.txt
 !/apk-project/assets/writer.txt
 !/apk-project/assets/visual.txt
 !/apk-project/assets/draw.txt

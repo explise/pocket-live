@@ -907,7 +907,15 @@ final class LivePanel {
     }
     private static final java.util.concurrent.ExecutorService READS=java.util.concurrent.Executors.newSingleThreadExecutor();
     private GoGateway pendingGateway;
+    private AppAgent appAgent;
+    void pursue(AppGoal task){
+        reset();pending.clear();forgetQuestion();endTalk();stopVoice();defocus();fieldText("");
+        goal=task.request;
+        appAgent=new AppAgent(service,this,task);
+        appAgent.start();
+    }
     private int reset() {
+        if(appAgent!=null){appAgent.cancel();appAgent=null;}
         YouTubePlayback.cancel();
         if(pendingGateway!=null){pendingGateway.cancel();pendingGateway=null;}
         invalidateDock();pointingAtTarget=false;
@@ -1861,6 +1869,8 @@ final class LivePanel {
         if(ContactDraft.structuredRequest(text)){
             idle("Check the contact name, phone number and email.");return;
         }
+        AppGoal taskGoal=AppGoal.parse(text);
+        if(taskGoal!=null){pursue(taskGoal);return;}
         PhoneCommand playback=PhoneCommand.playback(text);
         if(playback!=null){
             int token=reset();

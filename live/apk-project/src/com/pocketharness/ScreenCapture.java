@@ -47,6 +47,8 @@ final class ScreenCapture {
 
     private ScreenCapture() {}
 
+    static String targetLabel(CharSequence value){return Collector.clean(value,160);}
+
     static String packageOf(String window) {
         if (window == null) return "";
         int at = window.indexOf(" / ");

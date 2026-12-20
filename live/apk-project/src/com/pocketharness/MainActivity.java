@@ -354,6 +354,16 @@ public class MainActivity extends Activity {
             return;
         }
         if(BoardActivity.reviewNotes(this,input.command(),null,spoken)){input.replace("");return;}
+        AppGoal taskGoal=AppGoal.parse(input.command());
+        if(taskGoal!=null){
+            if(!HarnessService.isEnabled()){response.setText("Turn on Float over apps to follow a task across screens.");return;}
+            HarnessService.startLive();
+            if(HarnessService.live!=null){
+                input.replace("");response.setText("Following along in "+taskGoal.app);
+                HarnessService.live.pursue(taskGoal);
+            }
+            return;
+        }
         PhoneCommand playback=PhoneCommand.playback(input.command());
         if(playback!=null){
             input.replace("");
