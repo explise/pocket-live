@@ -48,6 +48,12 @@ Android forwards a request to a compatible Clock app. The app can show its own U
 - For a fact that should survive a restart, try “Remember that my project is Atlas”, “What is my project?” and “Update memory project to Nova”. Say “Draft an email from memory project” to review an unsent draft. Open **Memory** on the home screen to review or delete entries.
 - Saved facts use an encrypted file backed by Android Keystore. On upgrade, the app removes old preferences after verifying migration. If migration fails, the old data stays available for retry. Avoid storing secrets. A draft you open in another app can share its contents with that app.
 
+## Translate a selected message
+
+Configure a cloud provider and enable screen text in DeepSeek settings. Select one visible message in the chat app, then say **“Translate this message”** in the floating bar. The translation request shares the selected text with your provider. Avoid private messages. Some apps hide the selection from Android accessibility, and Pocket Live skips sensitive screens.
+
+Choose a suggested reply by voice (“second one”) or touch. Check the English meaning and the outgoing translation. Say **“Other replies”** to go back or **“Insert draft”** to append it to the existing message. Pocket Live rechecks the conversation and draft before insertion. If it cannot identify a supported message field, use **Copy draft**. You decide when to send.
+
 ## Cloud tools and privacy
 
 To try cloud assistance, configure your own provider and API key in DeepSeek settings. Provider requests can include your commands. Enable screen text only when you want to send accessible screen content to the provider. Test with a sample list such as “Oats 750 ml ₹90” and “Soy 1 L ₹129” and ask “Which gives me more for my money?” Check quantities and times yourself, especially multipacks and time ranges.

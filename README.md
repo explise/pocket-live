@@ -43,7 +43,11 @@ Basic commands and speech recognition run on your phone. Cloud assistance is opt
 
 Review the corrected draft, choose a mail app, and add a recipient. You decide when to send it.
 
-For hands-free follow-ups in the floating bar, say **“Keep listening.”** The session lasts up to 90 seconds in the same unlocked window. Say **“Stop listening”** to end it.
+Tap the floating microphone once to start a hands-free conversation. Say **“Stop listening”** to finish. Pocket Live stops after 90 seconds without a completed utterance.
+
+Select a message in a supported chat app and say **“Translate this message”** to preview English meanings and reply drafts. [Set up translation and screen access](live/README.md#translate-a-selected-message).
+
+Explore the [design studies](design/README.md) and [café concept film](design/live/trailer/concept.mp4). The film illustrates planned interactions, including a scripted walk and reminder.
 
 ## Privacy and control
 

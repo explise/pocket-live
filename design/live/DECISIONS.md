@@ -39,3 +39,9 @@ Use the invitation, translated reply, walk and reminder to tell one story. Show 
 21 December 2026 · [README banner](identity/header.svg) and [Android resources](../../live/apk-project/res/drawable/ic_live_mark.xml)
 
 Use the [three-stroke mark](identity/float.svg) in the project header, launcher and floating controls. The [app icon](identity/app-icon.svg) pairs mint `#84FFD2` with `#1C1A26`. Leave room for launcher masks and use the foreground silhouette for themed icons. The earlier Pocket Harness mascot stays with the legacy documentation. Keep release status and feature claims in searchable text below the banner.
+
+## Android implementation · 21 December 2026
+
+- **02 · Motion.** The [floating bar](../../live/apk-project/src/com/pocketharness/LivePulse.java) uses local microphone levels, a moving work indicator and a separate speaking wave. The [hands-free test](../../live/offline/device/video/hands-free.sh) exercises session transitions. The 24 examples remain a visual reference.
+- **03 · Panels.** [Anchored explanations](../../live/apk-project/src/com/pocketharness/VisualSurface.java) and [conversation replies](../../live/apk-project/src/com/pocketharness/ReplyView.java) share the Android typography and palette. The [context test](../../live/offline/device/video/context.sh) checks follow-ups and reset.
+- **04 · Translation.** The [reply panel](../../live/apk-project/src/com/pocketharness/ChatCard.java) supports selected messages and suggested replies. The [emulator test](../../live/offline/device/video/translation.sh) uses a fictional chat and scripted translations to verify preview, reselection and draft preservation. Free-form translated replies remain open.
