@@ -1,0 +1,124 @@
+package com.pocketharness.live;
+
+import android.app.*;
+import android.content.*;
+import android.os.*;
+import java.io.InputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+
+/** No commands dispatched. Only timings and a match bit leave the process. */
+public final class LatencyCheck extends Instrumentation {
+    private String mode;
+    private final Bundle result=new Bundle();
+    private final CountDownLatch complete=new CountDownLatch(1);
+    private Activity host;
+    private Speech speech;
+    private AlertDialog dialog;
+    private long launch,ready;
+    private boolean focused;
+    private static long now(){return SystemClock.elapsedRealtime();}
+    @Override public void onCreate(Bundle args){
+        super.onCreate(args);
+        mode=args==null?null:args.getString("mode");
+        start();
+    }
+    private void measured(String text){
+        if(complete.getCount()==0)return;
+        if(ready!=0)result.putLong("readyToFinalMs",now()-ready);
+        result.putBoolean("matched",text.trim().matches("(?i)open clock[.!?]?"));
+        complete.countDown();
+    }
+    private void fail(String reason){
+        if(complete.getCount()==0)return;
+        result.putString("failure",reason);
+        complete.countDown();
+    }
+    private void partial(){
+        if(ready!=0 && !result.containsKey("readyToPartialMs"))
+            result.putLong("readyToPartialMs",now()-ready);
+    }
+    private void playback()throws Exception{
+        byte[] bytes;
+        try(InputStream stream=getTargetContext().getAssets().open("check.pcm")){
+            bytes=new byte[stream.available()];
+            new java.io.DataInputStream(stream).readFully(bytes);
+        }
+        launch=now();
+        try(SpeechStream decoder=new SpeechStream(Offline.speech(getTargetContext()))){
+            ready=now();
+            result.putLong("startupMs",ready-launch);
+            java.nio.ShortBuffer audio=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+            short[] frame=new short[1600];
+            while(audio.hasRemaining()){
+                int n=Math.min(frame.length,audio.remaining());
+                audio.get(frame,0,n);
+                long delay=ready+audio.position()/16-now();
+                if(delay>0)SystemClock.sleep(delay);
+                if(decoder.accept(frame,n))break;
+                if(!decoder.partial().isEmpty())partial();
+            }
+            result.putLong("audioFedMs",audio.position()/16);
+            measured(decoder.finish());
+        }
+    }
+    private void ask(){
+        dialog=new AlertDialog.Builder(host).setTitle("Local microphone test")
+           .setMessage("When ready, say “Open Clock”. No commands run. The test saves timing and a match flag only.")
+           .setNegativeButton("Cancel",(d,w)->fail("cancelled"))
+           .setPositiveButton("Start microphone",null).setOnCancelListener(d->fail("cancelled")).show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            v.setEnabled(false);
+            dialog.setMessage("Starting microphone…");
+            launch=now();
+            speech=new Speech(host,new Speech.Listener(){
+                public void status(String ignored){
+                    if(ready==0){ready=now();result.putLong("startupMs",ready-launch);}
+                    dialog.setMessage("Listening. Say “Open Clock” now.");
+                }
+                public void partial(String ignored){LatencyCheck.this.partial();}
+                public void done(String words){measured(words);}
+                public void failed(String ignored){fail("speech_unavailable_or_silent");}
+            });
+            speech.start();
+        });
+    }
+    private void mic()throws Exception{
+        if(Build.HARDWARE.matches("ranchu|goldfish")){fail("requires_hardware");return;}
+        Context c=getTargetContext();
+        if(c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=0){fail("grant_mic_in_settings");return;}
+        host=startActivitySync(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        runOnMainSync(this::ask);
+        long deadline=now()+45000;
+        while(!complete.await(100,TimeUnit.MILLISECONDS)){
+            runOnMainSync(()->{
+                boolean active=dialog.getWindow().getDecorView().hasWindowFocus();
+                if(now()>deadline || host.isFinishing() || host.isDestroyed() ||
+                   (!active && (focused || speech!=null)) ||
+                   host.getSystemService(KeyguardManager.class).isKeyguardLocked()){
+                    if(speech!=null)speech.cancel();
+                    fail("timeout_or_focus_loss");
+                }
+                focused|=active;
+            });
+        }
+    }
+    @Override public void onStart(){
+        try{
+            result.putString("source","mic".equals(mode)?"mic":"paced_pcm");
+            if("mic".equals(mode))mic();
+            else if("pcm".equals(mode))playback();
+            else fail("explicit_mode_required");
+        }catch(Exception | LinkageError e){fail(e.getClass().getSimpleName());}
+        finally{
+            if(host!=null)runOnMainSync(()->{
+                if(speech!=null)speech.cancel();
+                if(dialog!=null)dialog.dismiss();
+                host.finish();
+            });
+            finish(result.getBoolean("matched")?Activity.RESULT_OK:Activity.RESULT_CANCELED,result);
+        }
+    }
+}
