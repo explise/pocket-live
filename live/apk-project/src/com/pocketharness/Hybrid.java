@@ -82,8 +82,8 @@ final class Hybrid {
             screen.setChecked(p.getBoolean(visualKey(d),false));
             image.setEnabled(screen.isChecked());
             image.setChecked(screen.isChecked() && p.getBoolean(imageKey(d),false));
-            image.setText("Include a numbered image of the active app for screen questions. Images can reveal private content.");
-            screen.setText("Send visible screen text to "+providerName(d)+" when needed");
+            image.setText("Include numbered app images for screen questions and new screens during tasks. Images can reveal private content.");
+            screen.setText("Send visible screen text to "+providerName(d)+" for questions and app tasks");
         };
         providers.setOnCheckedChangeListener((group,id)->{
             // An unsaved key never follows a provider switch.
@@ -93,7 +93,7 @@ final class Hybrid {
         sync.run();
         ScrollView scroll=new ScrollView(a);scroll.addView(box);
         AlertDialog dialog=new AlertDialog.Builder(a).setTitle("DeepSeek provider")
-            .setMessage("Complex requests use the selected provider and its allowance. Each provider keeps its own encrypted key and screen-text choice. For screen questions, choose whether to share text and optionally a picture with this provider. Keep both off on private screens.")
+            .setMessage("Complex requests use the selected provider and its allowance. Each provider keeps its own encrypted key and screen-text choice. During questions and tasks the provider can receive visible text, recent steps and optionally numbered images as screens change. Keep both off on private screens.")
             .setView(scroll).setNegativeButton("Cancel",null)
             .setNeutralButton("Go offline",(d,i)->{
                 turnOff(a,true);button.setText(label(a));

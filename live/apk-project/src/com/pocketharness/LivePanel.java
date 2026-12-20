@@ -1869,7 +1869,7 @@ final class LivePanel {
         if(ContactDraft.structuredRequest(text)){
             idle("Check the contact name, phone number and email.");return;
         }
-        AppGoal taskGoal=AppGoal.parse(text);
+        AppGoal taskGoal=AppGoal.route(text,Hybrid.visualAllowed(service));
         if(taskGoal!=null){pursue(taskGoal);return;}
         PhoneCommand playback=PhoneCommand.playback(text);
         if(playback!=null){

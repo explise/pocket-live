@@ -354,7 +354,7 @@ public class MainActivity extends Activity {
             return;
         }
         if(BoardActivity.reviewNotes(this,input.command(),null,spoken)){input.replace("");return;}
-        AppGoal taskGoal=AppGoal.parse(input.command());
+        AppGoal taskGoal=AppGoal.route(input.command(),Hybrid.visualAllowed(this));
         if(taskGoal!=null){
             if(!HarnessService.isEnabled()){response.setText("Turn on Float over apps to follow a task across screens.");return;}
             HarnessService.startLive();

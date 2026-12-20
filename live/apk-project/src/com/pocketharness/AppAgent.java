@@ -9,7 +9,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.json.JSONObject;
 
-/** One cancellable, app-scoped task. The provider can only choose from locally constructed actions. */
+/** One cancellable, app-scoped task. Every model step is grounded again before dispatch. */
 final class AppAgent {
     private static final ExecutorService WORK=Executors.newFixedThreadPool(2);
     private final Handler ui=new Handler(Looper.getMainLooper());
@@ -20,6 +20,8 @@ final class AppAgent {
     private final GoCredential.Binding provider;
     private String pkg, previous="", destination="";
     private int turns, waits;
+    private String prompt,lastPicture="";
+    private final AgentTrace trace=new AgentTrace();
     private boolean entered, wasSilent;
     private volatile boolean cancelled;
     private volatile VisualGateway.Transport transport;
@@ -49,7 +51,7 @@ final class AppAgent {
     }
 
     void start(){
-        ui.postDelayed(()->finish("I couldn’t verify the result in time."),45000);
+        ui.postDelayed(()->finish("I couldn’t verify the result in time."),90000);
         try{
             if(!current()){finish("Unlock your phone first.");return;}
             if(Hybrid.sensitive(goal.request)){finish("Keep private codes out of app tasks.");return;}
@@ -114,77 +116,167 @@ final class AppAgent {
                 }
             }
         }
-        if(++turns>6){finish("I couldn’t verify the result after six steps.");return;}
+        trace.observed(changed);
+        if(trace.stalled() || ++turns>AgentTrace.MAX_STEPS){
+            finish("I couldn’t make further progress in "+goal.app+".");return;
+        }
         waits=0;
-        Map<String,String> options=goal.choices(screen);
-        if(options.isEmpty()){finish("No more matching options in "+goal.app+".");return;}
-        panel.sessionWorking(goal.request,goal.media?"Choosing a video":"Finding "+goal.topic);
-        WORK.execute(()->choose(snapshot,options));
+        panel.sessionWorking(goal.request,goal.media?"Choosing a video":"Checking "+goal.app);
+        WORK.execute(()->choose(snapshot));
     }
 
-    private void choose(ScreenCapture.Capture snapshot,Map<String,String> actions){
+    private AgentStep localStep(ScreenBinding screen){
+        String action=goal.local(goal.choices(screen),screen);
+        switch(action){
+            case "search":return new AgentStep("search_app","",goal.topic.isEmpty()?"popular videos":goal.topic);
+            case "scroll":return new AgentStep("scroll","","down");
+            case "stop":return new AgentStep("stop","","");
+            default:return new AgentStep("tap",action,"");
+        }
+    }
+
+    private AgentStep plan(ScreenCapture.Capture snapshot)throws Exception{
+        ScreenBinding screen=snapshot.binding;
+        JSONObject input=VisualGateway.input(goal.request,snapshot.frame,null,null,"[]");
+        org.json.JSONArray tools=input.getJSONArray("tools");
+        tools.put("wait").put("stop");
+        if(screen.scrollUp || screen.scrollDown){
+            tools.put("scroll");
+            org.json.JSONArray directions=new org.json.JSONArray();
+            if(screen.scrollUp)directions.put("up");
+            if(screen.scrollDown)directions.put("down");
+            input.put("directions",directions);
+        }
+        if(!goal.media)tools.put("finish");
+        if(trace.canBack())tools.put("back");
+        if(goal.media && !goal.searched)tools.put("search_app");
+        org.json.JSONArray items=input.getJSONArray("items");
+        boolean taps=false,fields=false;
+        for(int i=0;i<items.length();i++){
+            ScreenBinding.Anchor a=screen.anchors.get(i);
+            items.getJSONObject(i).remove("order");
+            if(AgentStep.tappable(goal,a) && !trace.triedTap(screen,a.id)){
+                items.getJSONObject(i).put("can","tap");taps=true;
+            }else if(a.itemRole.equals("search")){
+                items.getJSONObject(i).put("can","search");fields=true;
+            }
+        }
+        if(taps)tools.put("tap");
+        // A wrong path with no controls cannot improve by waiting forever.
+        // Give asynchronous content one turn to settle before backtracking.
+        if(trace.canBack() && !taps && !fields && !screen.scrollDown && !screen.scrollUp &&
+                !goal.media && trace.waitedWithoutChange()){
+            boolean evidence=false;
+            for(ScreenBinding.Anchor a:screen.anchors)if(!a.clickable && goal.matchesEvidence(a.itemLabel))evidence=true;
+            if(!evidence)return new AgentStep("back","","");
+        }
+        if(fields)tools.put("search");
+        input.put("app",goal.app).put("history",new org.json.JSONArray(trace.history()));
+        if(prompt==null)prompt=GoGateway.read(service.getAssets().open("action.txt"),8000);
+        VisualGateway.Transport client=new VisualGateway.HttpTransport(service,snapshot.frame,snapshot.binding);
+        transport=client;
+        if(cancelled)throw new InterruptedException();
+        if(screen.imageSafe && !screen.digest.equals(lastPicture) && client instanceof VisualGateway.HttpTransport){
+            ((VisualGateway.HttpTransport)client).allowFirstImage();
+            lastPicture=screen.digest;
+        }
+        String reply=client.complete(service,session,provider,prompt,input);
+        AgentStep step=AgentStep.parse(reply,goal,screen,trace.canBack());
+        if(step!=null && step.tool.equals("stop") && trace.canBack() && !goal.media){
+            // Recover only inside the task's own navigation stack, never from a
+            // sensitive dialog or a form. A new snapshot still has to validate.
+            boolean readOnly=true;
+            for(ScreenBinding.Anchor a:screen.anchors)
+                if(a.itemRole.equals("search") || AgentStep.risky(a.itemLabel))readOnly=false;
+            if(readOnly)return new AgentStep("back","","");
+        }
+        return step;
+    }
+
+    private void retry(String message){
+        ui.post(()->{if(!cancelled){trace.rejected(message);observe(180);}});
+    }
+
+    private void choose(ScreenCapture.Capture snapshot){
         if(cancelled)return;
         try{
-            String choice;
-            if(provider==null || (actions.size()==1 && actions.containsKey("search")))choice=goal.local(actions,snapshot.binding);
-            else{
-                JSONObject input=VisualGateway.input(goal.request,snapshot.frame,null,null,"[]");
-                input.put("actions",new JSONObject(actions)).put("history",new org.json.JSONArray(goal.history));
-                String prompt=GoGateway.read(service.getAssets().open("action.txt"),8000);
-                VisualGateway.Transport client=new VisualGateway.HttpTransport(service,snapshot.frame,snapshot.binding);
-                transport=client;
-                if(cancelled)return;
-                if(turns==1 && client instanceof VisualGateway.HttpTransport)
-                    ((VisualGateway.HttpTransport)client).allowFirstImage();
-                String reply=client.complete(service,session,provider,prompt,input);
-                choice=AppGoal.decision(reply,actions);
-            }
-            if(choice==null || choice.equals("stop")){
+            AgentStep step=provider==null?localStep(snapshot.binding):plan(snapshot);
+            if(step==null){retry("Invalid or unsafe action. Use only available tools and current ids.");return;}
+            if(step.tool.equals("stop")){
                 ui.post(()->finish("I couldn’t find a safe match in "+goal.app+"."));return;
             }
             if(cancelled)return;
             ScreenCapture.Recheck fresh=ScreenCapture.recheck(service,snapshot.frame,snapshot.binding,SystemClock.elapsedRealtime());
             ui.post(()->{
                 if(cancelled)return;
-                if(fresh.status!=ScreenCapture.Status.SAME){observe(200);return;}
-                execute(choice,fresh.binding);
+                if(fresh.status!=ScreenCapture.Status.SAME || (step.tool.equals("scroll") &&
+                        !(step.text.equals("up")?fresh.binding.scrollUp:fresh.binding.scrollDown))){
+                    trace.rejected("Screen changed before execution. Replan from new ids.");observe(160);return;
+                }
+                execute(step,fresh.binding);
             });
-        }catch(VisualGateway.SourceChanged changed){ui.post(()->{if(!cancelled)observe(250);});}
+        }catch(VisualGateway.SourceChanged changed){retry("Screen moved. Observe it again.");}
+        catch(VisualJson.Error malformed){retry("Use exactly one valid JSON tool call.");}
         catch(Exception unavailable){ui.post(()->finish("I couldn’t verify the next step in "+goal.app+"."));}
         finally{transport=null;}
     }
 
-    private void execute(String id,ScreenBinding screen){
+    private void execute(AgentStep step,ScreenBinding screen){
         if(!current() || !screen.window.equals(ScreenCapture.activeWindow(service)) ||
                 ScreenCapture.unsafeWindow(service,screen.window)!=null){finish("The screen changed. Stopped.");return;}
+        if(!trace.reserve(step,screen)){retry("Repeated action blocked. Choose another path.");return;}
+        ScreenBinding.Anchor a=screen.anchor(step.id);
+        if(step.tool.equals("finish")){
+            finish("On screen · "+a.itemLabel);return;
+        }
         boolean dispatched=false;
+        boolean video=goal.media && a!=null && AppGoal.video(a);
         try{
-            if(id.equals("search")){
-                String query=goal.topic.isEmpty()?"popular videos":goal.topic;
-                panel.sessionWorking(goal.request,"Searching "+goal.app);
-                service.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://www.youtube.com/results?search_query="+Uri.encode(query)))
-                    .setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                dispatched=true;
-            }else{
-                AccessibilityNodeInfo root=ScreenCapture.rootFor(service,screen.window);
-                if(root==null){observe(200);return;}
-                try{
-                    if(id.equals("scroll")){
-                        panel.sessionWorking(goal.request,"Looking further down");
-                        dispatched=new AccessibleScreen(screen.window).scrollForward(root,0);
-                    }else{
-                        ScreenBinding.Anchor a=screen.anchor(id);
-                        panel.sessionWorking(goal.request,goal.media?"Opening video":"Opening "+a.targetLabel);
-                        if(goal.media)wasSilent=!service.getSystemService(android.media.AudioManager.class).isMusicActive();
-                        dispatched=click(root,a,screen.window);
-                        if(dispatched && goal.topic.equalsIgnoreCase(a.targetLabel))destination=a.targetLabel;
-                    }
-                }finally{root.recycle();}
+            switch(step.tool){
+                case "wait":dispatched=true;break;
+                case "back":
+                    panel.sessionWorking(goal.request,"Going back");
+                    dispatched=trace.canBack() && HarnessService.globalBack();
+                    break;
+                case "search_app":
+                    if(!goal.media || Hybrid.sensitive(step.text))break;
+                    panel.sessionWorking(goal.request,"Searching "+goal.app);
+                    service.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://www.youtube.com/results?search_query="+Uri.encode(step.text)))
+                        .setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    dispatched=true;
+                    break;
+                default:
+                    AccessibilityNodeInfo root=ScreenCapture.rootFor(service,screen.window);
+                    if(root==null){retry("Target disappeared.");return;}
+                    try{
+                        switch(step.tool){
+                            case "scroll":
+                                panel.sessionWorking(goal.request,"Looking "+step.text);
+                                dispatched=new AccessibleScreen(screen.window).scroll(root,0,step.text.equals("down"));
+                                break;
+                            case "search":
+                                if(Hybrid.sensitive(step.text))break;
+                                HarnessService.Node field=new HarnessService.Node();
+                                field.x1=a.x1;field.y1=a.y1;field.x2=a.x2;field.y2=a.y2;
+                                panel.sessionWorking(goal.request,"Searching "+goal.app);
+                                dispatched=new AccessibleScreen(screen.window).search(root,field,step.text);
+                                break;
+                            case "tap":
+                                panel.sessionWorking(goal.request,video?"Opening video":"Opening "+a.targetLabel);
+                                if(video)wasSilent=!service.getSystemService(android.media.AudioManager.class).isMusicActive();
+                                dispatched=click(root,a,screen.window);
+                                if(dispatched && !goal.media && goal.topic.equalsIgnoreCase(a.targetLabel))destination=a.targetLabel;
+                                break;
+                        }
+                    }finally{root.recycle();}
             }
         }catch(RuntimeException blocked){dispatched=false;}
         previous=screen.digest;
-        goal.record(id,screen,dispatched);
-        observe(dispatched?850:220);
+        trace.executed(step,screen,dispatched);
+        if(provider==null)goal.record(step.tool.equals("search_app")?"search":step.tool.equals("scroll")?"scroll":step.id,screen,dispatched);
+        if(step.tool.equals("search_app"))goal.searched=true;
+        goal.selected=video && dispatched;
+        observe(!dispatched?150:step.tool.equals("wait")?800:video?650:300);
     }
 
     private boolean click(AccessibilityNodeInfo root,ScreenBinding.Anchor a,String window){
@@ -224,6 +316,8 @@ final class AppAgent {
         CharSequence value=n.getText();
         if(value==null || value.length()==0)value=n.getContentDescription();
         if(value==null || !ScreenCapture.targetLabel(value).equals(a.targetLabel))return false;
+        if(provider!=null && (AgentStep.risky(value.toString()) ||
+            (n.getContentDescription()!=null && AgentStep.risky(n.getContentDescription().toString()))))return false;
         return !value.toString().matches("(?is).*\\b(ad|sponsored|buy|subscribe|install|purchase|join|send|delete|share|pay|allow|confirm)\\b.*");
     }
 }

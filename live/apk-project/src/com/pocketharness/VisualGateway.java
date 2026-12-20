@@ -109,7 +109,7 @@ final class VisualGateway {
             JSONArray messages = new JSONArray()
                 .put(new JSONObject().put("role", "system").put("content", system))
                 .put(new JSONObject().put("role", "user").put("content", content));
-            byte[] data = new JSONObject().put("stream",true).put("model", binding.model).put("max_tokens", 600)
+            byte[] data = new JSONObject().put("stream",true).put("model", binding.model).put("max_tokens", input.has("history")?128:600)
                 .put("thinking", new JSONObject().put("type", "disabled"))
                 .put("messages", messages).toString().getBytes(StandardCharsets.UTF_8);
             HttpsURLConnection conn = (HttpsURLConnection) new URL(binding.endpoint).openConnection();

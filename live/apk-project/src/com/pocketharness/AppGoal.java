@@ -40,6 +40,40 @@ final class AppGoal {
         return new AppGoal(s,route.group(1),target,false);
     }
 
+    // General route is enabled only when the provider may observe the target app.
+    // Local shortcuts keep their existing dispatch and work without sharing.
+    static AppGoal route(String raw,boolean allowModel){
+        AppGoal simple=parse(raw);
+        if(simple!=null || !allowModel || raw==null || raw.length()>400 || LiveRules.cancelled(raw)
+                || raw.matches("(?s).*\\p{C}.*"))return simple;
+        String s=raw.trim().replaceAll(" +"," ").replaceFirst("[.!?]+$","")
+            .replaceFirst("(?i)^(?:(?:please|can you|could you|would you|ask deep ?seek(?: to)?) +)+","");
+        String name="([\\p{L}0-9 ._-]{1,45}?)";
+        Matcher launch=Pattern.compile("(?i)^(?:open|launch|go to|start|use) (?:the )?"+name+"(?: app)?(?:, | (?:and then|and|then|to) )(.{2,})$").matcher(s);
+        Matcher inside=Pattern.compile("(?i)^(?:in|using|on) (?:the )?"+name+"(?: app)?[, ]+((?:look|find|show|browse|navigate|go|search|locate|open|check|choose|pick|play) .+)$").matcher(s);
+        Matcher suffix=Pattern.compile("(?i)^((?:find|show|browse|navigate|locate|search|look up|check) .+) (?:in|on|using) (?:the )?"+name+"(?: app)?$").matcher(s);
+        String app,objective;
+        if(launch.matches()){app=launch.group(1);objective=launch.group(2);}
+        else if(inside.matches()){app=inside.group(1);objective=inside.group(2);}
+        else if(suffix.matches()){app=suffix.group(2);objective=suffix.group(1);}
+        else return null;
+        if(s.matches("(?i)^search for .+ in .+") && !app.matches("(?i).+ app|settings|gmail|mail|contacts|messages|whatsapp|telegram|youtube|you tube"))return null;
+        if(app.matches("(?i)(?:google|google chrome|web|internet|the web|chrome|browser|maps|google maps|this screen|this page|this app|screen|my phone|the page)") ||
+                objective.matches("(?i).*\\b(?:send|post|publish|purchase|pay|delete|grant|install|uninstall|password|transfer|message|draft|email|alarm|timer)\\b.*"))return null;
+        if(app.matches("(?i)you ?tube|yt") && objective.matches("(?i).*\\b(?:play|watch)\\b.*"))
+            return new AppGoal(s,"YouTube",objective,true);
+        return new AppGoal(s,app,objective,false);
+    }
+
+    boolean matchesEvidence(String label){
+        String title=label.toLowerCase(Locale.ROOT);
+        for(String word:topic.toLowerCase(Locale.ROOT).split("[^\\p{L}\\d]+")){
+            if(word.length()>2 && !word.matches("the|for|and|then|open|navigate|show|find|check|page|screen|search|look|see|from|section|with|this|that")
+                    && Pattern.compile("(?iu)\\b"+Pattern.quote(word)+"\\b").matcher(title).find())return true;
+        }
+        return title.equalsIgnoreCase(topic);
+    }
+
     static boolean navigation(String label){
         return label.matches("(?i)home|library|history|settings|profile|explore|more options|menu|downloads|subscriptions|you|playlists|favorites|favourites|recent|recents|trending|search|inbox|discover|watch later|saved|collections|bookmarks|albums|videos|music|podcasts|shorts|account|your videos|your library|notifications|navigation drawer|open navigation drawer");
     }
@@ -83,13 +117,6 @@ final class AppGoal {
         }
         if(choices.containsKey("search"))return "search";
         return choices.containsKey("scroll")?"scroll":"stop";
-    }
-    static String decision(String reply,Map<String,String> allowed) throws VisualJson.Error {
-        Object parsed=VisualJson.parse(reply,256,3);
-        if(!(parsed instanceof Map))return null;
-        Map<?,?> data=(Map<?,?>)parsed;
-        Object choice=data.get("action");
-        return data.size()==1 && choice instanceof String && ("stop".equals(choice)||allowed.containsKey(choice))?(String)choice:null;
     }
     void record(String id,ScreenBinding screen,boolean dispatched){
         String step;

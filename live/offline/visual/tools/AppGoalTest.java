@@ -11,7 +11,63 @@ public final class AppGoalTest {
         for(String label:labels)items.add(item(items.size()+1,label));
         return new ScreenBinding("t","go",1,"example / 1",Arrays.toString(labels),1,100,items);
     }
+    private static void modelLoop()throws Exception{
+        String request="Open Fixture Video and find Aurora";
+        AppGoal goal=AppGoal.route(request,true);
+        assert goal!=null && goal.app.equals("Fixture Video") && !goal.media;
+        assert AppGoal.route(request,false)==null;
+        assert AppGoal.route("open Google and search for pizza",true)==null;
+        assert AppGoal.route("Open Maps and send it to Alex",true)==null;
+        assert AppGoal.route("Open YouTube and find a short tutorial and play it",true).media;
+        assert AppGoal.route("In Fixture Video, locate Aurora",true).app.equals(goal.app);
+        assert AppGoal.route("Find Aurora in Fixture Video",true).app.equals(goal.app);
+        AgentTrace trace=new AgentTrace();
+        ScreenBinding home=screen("Sky atlas","Subscribe","Remove account","Send now","Confirm purchase","Allow","Reset","Install","Delete","Sponsored","Settings");
+        String tap="{\"tool\":\"tap\",\"id\":\"n1\"}";
+        AgentStep step=AgentStep.parse(tap,goal,home,false);
+        assert step!=null;
+        assert trace.reserve(step,home);
+        assert trace.triedTap(home,"n1") && !trace.triedTap(home,"n2");
+        assert !trace.reserve(step,home);
+        assert !trace.canBack();
+        for(int i=2;i<=10;i++)assert AgentStep.parse(tap.replace("n1","n"+i),goal,home,false)==null:i;
+        for(String bad:new String[]{"{\"tool\":\"tap\",\"id\":\"n98\"}","{\"tool\":\"tap\",\"id\":\"n1\",\"x\":4}",
+                "{\"tool\":\"back\"}","{\"tool\":\"finish\",\"id\":\"n1\"}","{\"tool\":\"scroll\",\"text\":\"sideways\"}",
+                "{\"tool\":\"send\"}","{\"tool\":\"wait\",\"id\":null}","{\"tool\":\"search_app\",\"text\":\"Aurora\"}"})
+            assert AgentStep.parse(bad,goal,home,false)==null:bad;
+        try{AgentStep.parse("{\"tool\":\"stop\",\"tool\":\"wait\"}",goal,home,false);throw new AssertionError();}
+        catch(VisualJson.Error expected){}
+        trace.executed(step,home,true);
+        trace.observed(true);
+        assert trace.canBack() && trace.history().get(0).contains("screen changed");
+        assert AgentStep.parse("{\"tool\":\"back\"}",goal,home,true)!=null;
+        ScreenBinding search=new ScreenBinding("t","go",1,"fixture / 4","s",1,100,Arrays.asList(
+            new ScreenBinding.Anchor("n1","Search","search","",0,0,90,90,"Search","search",0,0,90,90,false,""),
+            new ScreenBinding.Anchor("n2","Aurora forecast","text","",0,90,90,180,"","",0,0,0,0,false,"")));
+        String query="{\"tool\":\"search\",\"id\":\"n1\",\"text\":\"Aurora\"}";
+        assert AgentStep.parse(query,goal,search,false)!=null;
+        assert AgentStep.parse(query.replace("Aurora","not in user goal"),goal,search,false)==null;
+        assert AgentStep.parse(query,goal,home,false)==null;
+        assert AgentStep.parse("{\"tool\":\"finish\",\"id\":\"n2\"}",goal,search,false)!=null;
+        assert AgentStep.parse("{\"tool\":\"finish\",\"id\":\"n1\"}",goal,search,false)==null;
+        for(int i=0;i<3;i++){trace.executed(step,home,true);trace.observed(false);}
+        assert trace.stalled();
+        String down="{\"tool\":\"scroll\",\"text\":\"down\"}";
+        assert AgentStep.parse(down,goal,home,false)==null;
+        ScreenBinding list=new ScreenBinding("t","go",1,"fixture / 4","s",1,100,home.anchors,false,false,true);
+        assert AgentStep.parse(down,goal,list,false)!=null;
+        assert AgentStep.parse(down.replace("down","up"),goal,list,false)==null;
+        AgentTrace idle=new AgentTrace();
+        idle.executed(new AgentStep("wait","",""),list,true);
+        idle.observed(false);
+        assert idle.waitedWithoutChange();
+        assert AppGoal.route("Search for coffee in Delhi",true)==null;
+        assert AppGoal.route("Use Fixture Video to find Aurora",true)!=null;
+        for(int i=0;i<10;i++)trace.rejected("retry "+i);
+        assert trace.history().size()==6;
+    }
     public static void main(String[] args)throws Exception{
+        modelLoop();
         String emojiTitle="🌊"+String.join("",Collections.nCopies(99,"a"));
         new ScreenFrame.Item("n1",emojiTitle,"button","",0);
         AppGoal goal=AppGoal.parse("Open YouTube and play something");
@@ -27,13 +83,10 @@ public final class AppGoalTest {
         ScreenBinding feed=screen("Subscribe","Sponsored video 200 views","Settings","Ocean ad 1:23");
         Map<String,String> first=goal.choices(feed);
         assert first.size()==1 && goal.local(first,feed).equals("search");
-        assert AppGoal.decision("{\"action\":\"n2\"}",first)==null;
-        assert AppGoal.decision("{\"action\":\"search\",\"query\":\"other\"}",first)==null;
         goal.record("search",feed,true);
         ScreenBinding results=screen("Join","Ocean waves 5 minutes 10K views","Action menu","Oceans - play video");
         Map<String,String> next=goal.choices(results);
         assert next.keySet().equals(new LinkedHashSet<>(Arrays.asList("n2","n4","scroll"))):next;
-        assert AppGoal.decision("{\"action\":\"n2\"}",next).equals("n2");
         goal.record("n2",results,false);
         assert !goal.selected && goal.local(goal.choices(results),results).equals("n4");
         goal.record("n4",results,true);
