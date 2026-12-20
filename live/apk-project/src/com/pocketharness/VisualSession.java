@@ -425,7 +425,7 @@ final class VisualSession {
             if (error instanceof InterruptedException || error instanceof java.io.InterruptedIOException) {
                 fail("DeepSeek was interrupted. Try again."); return;
             }
-            if (error instanceof SecurityException) { fail("Check your DeepSeek key."); return; }
+            if (error instanceof SecurityException || error instanceof ProviderErrors.Status) { fail(ProviderErrors.message(error)); return; }
             if (error instanceof GoGateway.Busy) { fail("DeepSeek is rate limited. Try again later."); return; }
             if (error instanceof org.json.JSONException) { invalid(gen, round, new VisualPlanner.Failure(VisualPlanner.Code.MALFORMED, "envelope")); return; }
             fail("DeepSeek unavailable. Try again.");
@@ -1019,7 +1019,7 @@ final class VisualSession {
         String t = text.trim();
         if (t.isEmpty()) return false;
         stopSpeech();
-        if (!recall.matches(t) && MemoryBook.parse(Hybrid.strip(t),DeviceMemory.snapshot(service))!=null) {
+        if (DeviceMemory.claims(service,t)) {
             generation++;
             cancelTransport();
             ui.removeCallbacksAndMessages(null);

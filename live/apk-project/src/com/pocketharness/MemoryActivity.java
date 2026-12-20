@@ -51,6 +51,11 @@ public final class MemoryActivity extends Activity {
         head.addView(label("Memory",29,Color.WHITE,true),new LinearLayout.LayoutParams(0,-2,1));
         head.addView(button("Done",MINT,v->finish()));
         list.addView(head);
+        if(entries==null){
+            list.addView(label(DeviceMemory.UNAVAILABLE,16,DIM,false));
+            list.addView(button("Try again",MINT,v->render()));
+            return;
+        }
         TextView intro=label(entries.size()+" of "+MemoryBook.LIMIT+" saved on this device",14,DIM,false);
         intro.setPadding(0,0,0,dp(18));list.addView(intro);
         LinearLayout hint=new LinearLayout(this);hint.setOrientation(LinearLayout.VERTICAL);
@@ -82,7 +87,7 @@ public final class MemoryActivity extends Activity {
                 params.bottomMargin=dp(8);list.addView(card,params);
             }
         }
-        TextView privacy=label("Saved by request. Memories stay separate from cloud prompts. Temporary screen selections expire on their own.",13,DIM,false);
+        TextView privacy=label("Encrypted on this device. Memories stay separate from cloud prompts. Temporary screen selections expire on their own.",13,DIM,false);
         privacy.setPadding(0,dp(18),0,dp(12));list.addView(privacy);
         if(!entries.isEmpty())list.addView(button("Clear saved memories",0xffffb6a6,v->confirm(null)));
     }
@@ -97,13 +102,15 @@ public final class MemoryActivity extends Activity {
         show(dialog().setTitle(key==null?"Clear all saved memories?":"Forget “"+key+"”?")
             .setMessage("This cannot be undone. Your whiteboards will stay untouched.")
             .setPositiveButton("Forget",(d,w)->{
-                if(key==null)DeviceMemory.clear(this);
-                else DeviceMemory.write(this,new MemoryBook.Request(MemoryBook.Kind.DELETE,key,""));
+                boolean ok=key==null?DeviceMemory.clear(this)
+                    :!DeviceMemory.UNAVAILABLE.equals(DeviceMemory.write(this,
+                        new MemoryBook.Request(MemoryBook.Kind.DELETE,key,"")).text);
+                if(!ok)Toast.makeText(this,DeviceMemory.UNAVAILABLE,Toast.LENGTH_LONG).show();
                 render();
             }).create());
     }
     private void edit(String key,String value){
-        EditText field=new EditText(this);field.setText(value);field.selectAll();
+        EditText field=new EditText(this);field.setSaveEnabled(false);field.setText(value);field.selectAll();
         field.setSingleLine();field.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
         if(android.os.Build.VERSION.SDK_INT>=26)field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         AlertDialog d=dialog().setTitle(key).setView(field).setPositiveButton("Save",null).create();
@@ -111,7 +118,8 @@ public final class MemoryActivity extends Activity {
         d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String next=field.getText().toString().trim();
             MemoryBook.Result reply=DeviceMemory.write(this,new MemoryBook.Request(MemoryBook.Kind.SAVE,key,next));
-            if(!next.equals(DeviceMemory.snapshot(this).get(key))){field.setError(reply.text);return;}
+            Map<String,String> current=DeviceMemory.snapshot(this);
+            if(current==null || !next.equals(current.get(key))){field.setError(reply.text);return;}
             d.dismiss();render();
         });
     }
