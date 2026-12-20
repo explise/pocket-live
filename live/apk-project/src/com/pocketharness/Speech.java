@@ -16,13 +16,23 @@ final class Speech {
     private volatile boolean ended,stopping;
     private volatile SpeechStream active;
     Speech(Activity activity,Listener listener){this.activity=activity;this.listener=listener;}
-    void start(){Offline.AUDIO.execute(this::record);}
+    private LocalRecognizer local;
+    void start(){
+        if(android.os.Build.VERSION.SDK_INT>=33 && !(activity instanceof DraftActivity)){
+            local=new LocalRecognizer(activity,listener,()->{
+                local=null;
+                if(!ended && !stopping)Offline.AUDIO.execute(this::record);
+            });
+            local.start();
+        }else Offline.AUDIO.execute(this::record);
+    }
     void cancel(){
         ended=true;
+        if(local!=null)local.close();
         SpeechStream stream=active;
         if(stream!=null)stream.cancelRefinement();
     }
-    void finish(){stopping=true;}
+    void finish(){stopping=true;if(local!=null)local.finish();}
     private void complete(String s){if(!ended)listener.failed(s);}
     private void record(){
         if(ended)return;

@@ -11,3 +11,5 @@ for test in MemoryEnvelopeTest MemoryBookTest RecallTest TourTest QueryTest Edit
 javac -d build/tests apk-project/src/com/pocketharness/{VisualJson,ProviderStream}.java offline/device/ProviderStreamTest.java
 java -ea -cp build/tests com.pocketharness.live.ProviderStreamTest
 bash offline/speech/check-streaming.sh
+javac --release 8 -d build/tests apk-project/src/com/pocketharness/EnglishLocale.java offline/speech/EnglishLocaleTest.java
+java -ea -cp build/tests com.pocketharness.live.EnglishLocaleTest

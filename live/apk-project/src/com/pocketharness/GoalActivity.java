@@ -8,7 +8,7 @@ import android.view.*;
 import org.vosk.Recognizer;
 import org.json.JSONObject;
 
-/** Visible microphone owner. Vosk decodes 16 kHz PCM in memory and never starts a network recognizer. */
+/** Visible microphone owner. Uses local recognition only, with a closed playback grammar. */
 public class GoalActivity extends Activity {
     private LivePanel owner;
     private boolean requested,started;
