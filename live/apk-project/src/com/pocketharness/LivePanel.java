@@ -704,6 +704,10 @@ final class LivePanel {
         }
         int maxY=service.getResources().getDisplayMetrics().heightPixels-dp(replyView!=null?410:message.getVisibility()==View.VISIBLE?300:170);
         lp.y=editing?dp(10):Math.max(dp(4),Math.min(restingY,maxY));
+        if(replyView instanceof ChatCard && !placedByHand){
+            Rect box=((ChatCard)replyView).source.composer;
+            if(!box.isEmpty())lp.y=Math.min(maxY,Math.max(lp.y,service.getResources().getDisplayMetrics().heightPixels-box.top+dp(8)));
+        }
         if (card.isAttachedToWindow()) wm.updateViewLayout(card,lp);
         card.setVisibility(waitingForAndroid?View.INVISIBLE:View.VISIBLE);
         scheduleDock();
@@ -809,7 +813,7 @@ final class LivePanel {
             questionTurn++;
             if(!appAgent.sameSource()){idle("Screen changed. Task stopped.");return;}
         }
-        boolean keepReply=handsFree() && replyView instanceof ReplyView;
+        boolean keepReply=handsFree() && (replyView instanceof ReplyView || replyView instanceof ChatCard);
         int token=answer || keepReply?rules.reset():reset();
         if(keepReply)ui.removeCallbacks(shrink);
         defocus();
@@ -1112,11 +1116,26 @@ final class LivePanel {
         }
         completed(result);
     }
+    private final Runnable checkTranslation=this::verifyTranslation;
+    private void verifyTranslation(){
+        if(!(replyView instanceof ChatCard) || dictating)return;
+        ChatCard view=(ChatCard)replyView;
+        READS.execute(()->{
+            try{if(view.source.current(service))return;}catch(RuntimeException stale){}
+            ui.post(()->{if(replyView==view)idle("");});
+        });
+    };
     void resize(){
         if(visualSession!=null)visualSession.onConfigurationChanged();
         layout();
     }
     void onScreenEvent(){
+        if(replyView instanceof ChatCard && !dictating){
+            ChatCard view=(ChatCard)replyView;
+            if(!view.source.window.equals(window())){idle("");return;}
+            ui.removeCallbacks(checkTranslation);
+            ui.postDelayed(checkTranslation,250);
+        }
         if(conversation.active() && !dictating && !interruptOnly && !sameConversationWindow()){
             String target=window();
             if(!handoff.isEmpty() && target.startsWith(handoff+" / "))arrive(target);
@@ -2034,10 +2053,83 @@ final class LivePanel {
             }
         },plan).start();
     }
+    private void translateSelection(String request,boolean spoken){
+        int token=reset();
+        stopVoice();defocus();fieldText("");pending.clear();
+        GoCredential.Binding provider=GoCredential.binding(Hybrid.prefs(service));
+        if(provider==null || !Hybrid.visualAllowed(service)){
+            idle("Enable screen text to translate a selected message.");return;
+        }
+        String target=window(), session=UUID.randomUUID().toString();
+        goal=request;working("Translating selection");
+        GoGateway gateway=new GoGateway(provider);
+        pendingGateway=gateway;
+        ui.postDelayed(()->{
+            if(rules.current(token) && pendingGateway==gateway)idle("Translation timed out.");
+        },22000);
+        CLOUD.execute(()->{
+            try{
+                ChatSelection source=ChatSelection.read(service,target,provider,session);
+                if(source==null){
+                    ui.post(()->{if(rules.current(token))idle("Select one message, then say “Translate this”.");});
+                    return;
+                }
+                if(!rules.current(token) || !source.current(service))throw new IllegalStateException();
+                Translation data=gateway.translate(service,session,source.text());
+                if(!source.current(service))throw new IllegalStateException();
+                ui.post(()->{
+                    if(!rules.current(token))return;
+                    pendingGateway=null;
+                    if(!target.equals(window()) || locked()){idle("Conversation changed.");return;}
+                    showTranslation(data,source,spoken);
+                });
+            }catch(Exception e){
+                ui.post(()->{if(rules.current(token))idle("Couldn’t verify the translation. Select the message again.");});
+            }
+        });
+    }
+    private void showTranslation(Translation data,ChatSelection source,boolean spoken){
+        reset();compact=false;status("");row.removeAllViews();message.setVisibility(View.GONE);
+        ChatCard view=new ChatCard(service,style,data,source,new ChatCard.Listener(){
+            public void close(){idle("");}
+            public void changed(){
+                layout();
+                if(spoken && handsFree() && !dictating)scheduleFollowUp(500);
+            }
+            public void use(String draft,boolean insert){
+                if(!(replyView instanceof ChatCard) || ((ChatCard)replyView).source!=source)return;
+                stopVoice();endTalk();
+                try{
+                    if(!source.current(service)){idle("Conversation changed. Draft left untouched.");return;}
+                    if(insert){
+                        idle(source.insert(service,draft)?"Draft inserted · Nothing sent":"Check the message field. Nothing sent.");
+                    }else{
+                        service.getSystemService(ClipboardManager.class).setPrimaryClip(ClipData.newPlainText("Translation",draft));
+                        idle("Draft copied · Nothing sent");
+                    }
+                }catch(RuntimeException blocked){idle("Couldn’t verify the message field.");}
+            }
+        });
+        replyView=view;
+        card.addView(view,card.indexOfChild(row),new LinearLayout.LayoutParams(-1,-2));
+        layout();
+        HarnessService.Node mark=new HarnessService.Node();
+        mark.x1=source.bubble.left;mark.y1=source.bubble.top;
+        mark.x2=source.bubble.right;mark.y2=source.bubble.bottom;
+        pointAt(mark);
+        ui.postDelayed(()->{if(replyView==view)idle("Translation expired.");},ScreenBinding.TTL_MS);
+        view.announceForAccessibility(data.english);
+        if(spoken && handsFree())scheduleFollowUp(800);
+    }
     private void begin(String text,boolean spoken) {
         if(!spoken)endTalk();
+        if(replyView instanceof ChatCard){
+            if(((ChatCard)replyView).answer(text))return;
+            clearReply();
+        }
         String previousPictures=takePictureContext(text);
         if(visualSession.beginUtterance(text,spoken)) return;
+        if(Translation.requested(Hybrid.strip(text))){translateSelection(text,spoken);return;}
         if(!previousPictures.isEmpty()){
             AppGoal follow=AppGoal.parse(RecentTurns.pictureReference(text));
             if(follow!=null && follow.image!=null){
