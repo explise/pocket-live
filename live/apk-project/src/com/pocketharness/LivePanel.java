@@ -908,6 +908,7 @@ final class LivePanel {
     private static final java.util.concurrent.ExecutorService READS=java.util.concurrent.Executors.newSingleThreadExecutor();
     private GoGateway pendingGateway;
     private int reset() {
+        YouTubePlayback.cancel();
         if(pendingGateway!=null){pendingGateway.cancel();pendingGateway=null;}
         invalidateDock();pointingAtTarget=false;
         waitingForAndroid=false;
@@ -1859,6 +1860,16 @@ final class LivePanel {
         }
         if(ContactDraft.structuredRequest(text)){
             idle("Check the contact name, phone number and email.");return;
+        }
+        PhoneCommand playback=PhoneCommand.playback(text);
+        if(playback!=null){
+            int token=reset();
+            endTalk();stopVoice();pending.clear();goal=text;
+            if(playback.kind.startsWith("youtube") || YouTubePlayback.foreground()){
+                working("Checking YouTube");
+                YouTubePlayback.start(playback,result->{if(rules.current(token))idle(result);});
+            }else dispatchPhone(playback,token,0);
+            return;
         }
         String handled=AssistantActions.handle(service,text,spoken);
         if(handled!=null){endTalk();idle(handled);return;}

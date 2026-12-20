@@ -354,6 +354,18 @@ public class MainActivity extends Activity {
             return;
         }
         if(BoardActivity.reviewNotes(this,input.command(),null,spoken)){input.replace("");return;}
+        PhoneCommand playback=PhoneCommand.playback(input.command());
+        if(playback!=null){
+            input.replace("");
+            if(playback.kind.startsWith("youtube")){
+                response.setText("Checking YouTube…");
+                YouTubePlayback.start(playback,result->{
+                    if(!isDestroyed())response.setText(result);
+                    if(!active)Toast.makeText(getApplicationContext(),result,Toast.LENGTH_SHORT).show();
+                });
+            }else response.setText(PhoneActions.run(this,playback));
+            return;
+        }
         String handled=AssistantActions.handle(this,input.command(),spoken);
         if(handled!=null){response.setText(handled);input.replace("");return;}
         if(MarkorFlow.start(this,input.command())){input.replace("");return;}

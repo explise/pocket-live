@@ -54,6 +54,10 @@ public final class MappingCheck extends Instrumentation {
                 require(Intent.ACTION_SEND.equals(share.getAction()) && share.getPackage()!=null
                     && "test".equals(share.getStringExtra(Intent.EXTRA_TEXT)),"chat compose");
             }
+            require(YouTubePlayback.matches("Play video","Play"),"video control");
+            require(YouTubePlayback.matches("Pause","Pause"),"pause control");
+            for(String label:new String[]{"Play next","Play all","Playlist","Pause","Play ad",""})
+                require(!YouTubePlayback.matches(label,"Play"),"unrelated control");
             out.putString("mapping","PASS");
             finish(Activity.RESULT_OK,out);
         } catch(Throwable error) {

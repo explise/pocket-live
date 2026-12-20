@@ -21,6 +21,10 @@ public class PhoneTest {
             "clock:Wake me up at seven thirty AM","clock:Start a 10 minute timer",
             "directions:Directions to Pune Station","maps:Find a cafe near me","maps:Search Maps for coffee",
             "youtube:Search YouTube for music","youtube:Play jazz on YouTube","web:Search for the weather",
+            "youtubeplay:press play in YouTube","youtubepause:pause YouTube","play:play",
+            "youtubeplay:Open YouTube and press the play button","youtubeplay:play the video on You Tube",
+            "youtubeplay:Ask DeepSeek to press play in YouTube","youtubeplay:In YouTube, hit play",
+            "youtubepause:Can you pause the video in YouTube?","play:press play","pause:tap pause",
             "pause:Pause music","play:resume music","previous:previous track","next:skip song",
             "mute:mute the speakers","mute:turn off sound","mute:set media volume to mute",
             "up:turn the volume up a little","down:lower the speaker volume","error:mute for fifteen minutes",
@@ -44,6 +48,11 @@ public class PhoneTest {
         }
         assert parse("volume ninety five").value.equals("95");
         assert parse("Search YouTube for Jazz & Rock").value.equals("Jazz & Rock");
+        assert parse("Play jazz on YouTube").value.equals("jazz");
+        for(String bad:new String[]{"don't press play in YouTube","pause YouTube and delete it",
+            "how do I press play in YouTube","play jazz on YouTube","press play in YouTube Music",
+            "play in YouTube then send it","search YouTube for play","what is a play button"})
+            assert PhoneCommand.playback(bad)==null:bad;
         assert parse("Find Pizza on maps").value.equals("Pizza");
         assert parse("directions to Central Park").value.equals("Central Park");
         for(String bad:new String[]{"don't play music","cancel timer","do not open wifi","Open Camera then tap video",

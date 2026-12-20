@@ -88,7 +88,27 @@ final class PhoneCommand {
             of("brightness",String.valueOf(percent));
     }
 
+    private static final String YOUTUBE="(?:the )?you ?tube(?: app)?";
+    private static final String TRANSPORT="(?:(?:tap|press|click|hit)(?: on)? (?:the )?)?(play|resume|pause)"
+        +"(?: (?:the |this |my |current )?(?:video|playback|button|icon|it))?";
+    private static final Pattern PLAYER=Pattern.compile("(?i)^(?:"
+        +"(?:(?:(?:open|launch|go to) "+YOUTUBE+"[, ]+(?:and |then |and then )?|(?:in |on )?"+YOUTUBE+"[, ]+))"
+        +TRANSPORT+"|"+TRANSPORT+"(?: (?:on |in |inside )?"+YOUTUBE+")?)$");
+    static PhoneCommand playback(String raw){
+        if(raw==null || raw.length()>180 || LiveRules.cancelled(raw))return null;
+        String text=raw.trim().replaceAll("\\s+"," ").replaceFirst("[.!?]$","")
+            .replaceFirst("(?i)^(?:(?:please|can you|could you|would you|ask deep ?seek(?: to)?) +)+","")
+            .replaceFirst("(?i) please$","");
+        Matcher m=PLAYER.matcher(text);
+        if(!m.matches())return null;
+        String verb=m.group(1)!=null?m.group(1):m.group(2);
+        String kind=verb.equalsIgnoreCase("pause")?"pause":"play";
+        return of(text.toLowerCase(Locale.ROOT).replace(" ","").contains("youtube")?"youtube"+kind:kind,"");
+    }
+
     static PhoneCommand parse(String raw,Calendar now){
+        PhoneCommand playback=playback(raw);
+        if(playback!=null)return playback;
         if(raw.length()>480 || LiveRules.cancelled(raw)) return null;
         String text=raw.trim().replace("’","'").replaceAll("\\s+"," ").replaceFirst("(?i)^(?:please |can you |could you )+","")
             .replaceFirst("[.!?]$","").replaceFirst("(?i) please$","");
