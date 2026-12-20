@@ -41,6 +41,18 @@ assert text.count(needle) == 1, "expected exactly one default transport construc
 text = text.replace(needle, "new HarnessTransport()")
 session.write_text(text)
 
+# Exercise the same task runner on a synthetic video app with no real provider.
+agent = out / "src/com/pocketharness/AppAgent.java"
+needle = "new VisualGateway.HttpTransport(service,snapshot.frame,snapshot.binding)"
+assert agent.read_text().count(needle) == 1
+agent.write_text(agent.read_text().replace(needle, "new HarnessTransport()").replace(
+    'finish("This screen can’t be used for this task.");', 'finish("Fixture capture: "+snapshot.failure);'))
+agent.write_text(agent.read_text().replace("goal.record(id,screen,dispatched);",
+    'android.util.Log.i("GoalReplay",id+" dispatched="+dispatched); goal.record(id,screen,dispatched);'))
+for name in (("AppGoal.java", "YouTubePlayback.java") if "--video-fixture" in sys.argv else ()):
+    java = out / "src/com/pocketharness" / name
+    java.write_text(java.read_text().replace("com.google.android.youtube", "com.pocketfixture.video"))
+
 # Harness-only diagnostics: dump rendered overlay views to the state file and
 # report swallowed render errors. Production source has none of this.
 surface = out / "src/com/pocketharness/VisualSurface.java"

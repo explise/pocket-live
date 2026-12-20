@@ -101,6 +101,21 @@ final class HarnessTransport implements VisualGateway.Transport {
             .put("correction", input.optString("correction")).put("input", new JSONObject(input.toString()))
             .put("provider", binding.provider).put("model", binding.model).put("base", binding.base);
         String req = input.optString("request").toLowerCase(Locale.ROOT);
+        if(input.has("actions")){
+            JSONObject actions=input.getJSONObject("actions");
+            String id=actions.has("search") ? "search" : "stop";
+            JSONArray items=input.getJSONArray("items");
+            for(int i=0;i<items.length();i++){
+                JSONObject item=items.getJSONObject(i);
+                String label=item.getString("label");
+                if(actions.has(item.getString("id")) && (label.contains("Ocean") ||
+                        (req.contains("history") && (label.equals("Library") || label.equals("History"))))){
+                    id=item.getString("id");break;
+                }
+            }
+            TestHook.append(ctx,log.put("decision",id));
+            return new JSONObject().put("action",id).toString();
+        }
         boolean correction = input.has("correction");
         try {
             if (req.contains("simulate rate limit")) throw new GoGateway.Busy();
