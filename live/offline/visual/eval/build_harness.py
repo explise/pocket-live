@@ -47,8 +47,6 @@ needle = "new VisualGateway.HttpTransport(service,snapshot.frame,snapshot.bindin
 assert agent.read_text().count(needle) == 1
 agent.write_text(agent.read_text().replace(needle, "new HarnessTransport()").replace(
     'finish("This screen can’t be used for this task.");', 'finish("Fixture capture: "+snapshot.failure);'))
-agent.write_text(agent.read_text().replace("goal.record(id,screen,dispatched);",
-    'android.util.Log.i("GoalReplay",id+" dispatched="+dispatched); goal.record(id,screen,dispatched);'))
 for name in (("AppGoal.java", "YouTubePlayback.java") if "--video-fixture" in sys.argv else ()):
     java = out / "src/com/pocketharness" / name
     java.write_text(java.read_text().replace("com.google.android.youtube", "com.pocketfixture.video"))

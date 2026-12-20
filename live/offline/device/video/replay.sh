@@ -39,3 +39,4 @@ run_goal(){
 }
 run_goal "Open YouTube and play something" "Playing ocean waves" false "YouTube is playing"
 run_goal "Open Fixture Video and go to History" "History" true "Opened History"
+run_goal "Open Fixture Video and find Aurora" "Aurora forecast" false "Aurora forecast"

@@ -101,20 +101,38 @@ final class HarnessTransport implements VisualGateway.Transport {
             .put("correction", input.optString("correction")).put("input", new JSONObject(input.toString()))
             .put("provider", binding.provider).put("model", binding.model).put("base", binding.base);
         String req = input.optString("request").toLowerCase(Locale.ROOT);
-        if(input.has("actions")){
-            JSONObject actions=input.getJSONObject("actions");
-            String id=actions.has("search") ? "search" : "stop";
+        if(input.has("history") && input.has("app")){
+            if(new File(dir,"fixture-model").exists()){
+                String nonce=java.util.UUID.randomUUID().toString();
+                TestHook.append(ctx,log.put("nonce",nonce));
+                File reply=new File(dir,"decision-"+nonce);
+                for(int i=0;i<400 && !cancelled;i++){
+                    if(reply.isFile())return GoGateway.read(new java.io.FileInputStream(reply),1024);
+                    Thread.sleep(50);
+                }
+                throw new java.io.IOException("Fixture model timeout");
+            }
             JSONArray items=input.getJSONArray("items");
+            JSONObject step=new JSONObject().put("tool","stop");
+            if(req.contains("play"))step.put("tool","search_app").put("text","popular videos");
+            String history=input.getJSONArray("history").toString();
             for(int i=0;i<items.length();i++){
                 JSONObject item=items.getJSONObject(i);
-                String label=item.getString("label");
-                if(actions.has(item.getString("id")) && (label.contains("Ocean") ||
+                String id=item.getString("id"), label=item.getString("label"), can=item.optString("can");
+                if(req.contains("aurora")){
+                    if(label.equals("Aurora forecast"))step=new JSONObject().put("tool","finish").put("id",id);
+                    else if(can.equals("search"))step=new JSONObject().put("tool","search").put("id",id).put("text","Aurora");
+                    else if((label.equals("Wrong path") && history.equals("[]")) ||
+                            (label.equals("Sky atlas") && !history.equals("[]")))
+                        step=new JSONObject().put("tool","tap").put("id",id);
+                    else if(label.equals("No sky data"))step=new JSONObject().put("tool","back");
+                }else if(can.equals("tap") && ((req.contains("play") && label.contains("Ocean")) ||
                         (req.contains("history") && (label.equals("Library") || label.equals("History"))))){
-                    id=item.getString("id");break;
+                    step=new JSONObject().put("tool","tap").put("id",id);
                 }
             }
-            TestHook.append(ctx,log.put("decision",id));
-            return new JSONObject().put("action",id).toString();
+            TestHook.append(ctx,log.put("decision",step));
+            return step.toString();
         }
         boolean correction = input.has("correction");
         try {
