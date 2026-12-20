@@ -67,6 +67,23 @@ final class LiveRules {
         }
         void clear(){left=0;expires=0;target="";}
     }
+    // An intent may arrive after cancellation or after another capture has begun.
+    // Each launch has a distinct ticket, even within one continuous conversation.
+    static final class Capture {
+        private int ticket;
+        private boolean playback,open;
+        int launch(boolean playback){
+            this.playback=playback;
+            open=true;
+            return ++ticket;
+        }
+        int ticket(){return ticket;}
+        boolean accepts(int id,boolean playback,boolean blocked){
+            return open && id==ticket && this.playback==playback && !blocked;
+        }
+        void cancel(){open=false;ticket++;}
+    }
+
     static boolean canResume(String original,String current,int turnsLeft,boolean locked) {
         return !locked && turnsLeft>0 && original!=null && !original.isEmpty()
             && original.equals(current) && !systemPrompt(original);

@@ -194,7 +194,7 @@ final class LivePanel {
         }
     }
     private final LiveRules.Conversation conversation=new LiveRules.Conversation();
-    private int voiceTicket;
+    private final LiveRules.Capture captureLease=new LiveRules.Capture();
     private boolean interruptOnly;
     private String capturedWindow="";
     private BoardVoice localVoice;
@@ -252,6 +252,7 @@ final class LivePanel {
         return true;
     }
     private void endTalk() {
+        if(!dictating)captureLease.cancel();
         ui.removeCallbacks(nextTurn);
         ui.removeCallbacks(expireTalk);
         conversation.clear();
@@ -260,7 +261,10 @@ final class LivePanel {
     }
     private void resumeTalk() {
         if(HarnessService.live!=this || !conversation.active() || editing || dictating)return;
-        if(!sameConversationWindow()){endTalk();return;}
+        if(!sameConversationWindow() || MicAvailability.busy(service,null)){
+            endTalk();
+            return;
+        }
         startVoice();
     }
     private void scheduleFollowUp(long delay){
@@ -287,9 +291,8 @@ final class LivePanel {
     // Android requires a visible microphone owner. During playback only local
     // control words are decoded. This path cannot dispatch a command or upload audio.
     void visualSpeechStarted(String text){
-        if(!conversation.active() || editing || dictating || interruptOnly
-                || HarnessService.live!=this || !sameConversationWindow()
-                || service.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;
+        if(!conversation.active() || editing || dictating || interruptOnly || HarnessService.live!=this)return;
+        if(!sameConversationWindow() || MicAvailability.busy(service,null)){endTalk();return;}
         ui.removeCallbacks(nextTurn);
         interruptOnly=true;
         try{
@@ -297,12 +300,12 @@ final class LivePanel {
             layout();
             service.startActivity(microphoneIntent().putExtra("interrupt",true)
                 .putExtra("avoidMute",text.toLowerCase(Locale.ROOT).contains("stop speaking")));
-        }catch(RuntimeException unavailable){releaseInterruptMic();}
+        }catch(RuntimeException unavailable){endTalk();}
     }
     private void releaseInterruptMic(){
         if(!interruptOnly)return;
         interruptOnly=false;
-        voiceTicket++;
+        captureLease.cancel();
         if(voiceActivity!=null)voiceActivity.endVoice();
         status("");
         layout();
@@ -453,6 +456,7 @@ final class LivePanel {
         cancel=style.icon(R.drawable.ic_finish_voice,"Cancel task",true);
         cancel.setColorFilter(Color.WHITE);
         cancel.setOnClickListener(v -> {
+            BrightnessControl.cancel();
             if(visualSession!=null)visualSession.cancelWorking();
             idle("");
         });
@@ -542,7 +546,7 @@ final class LivePanel {
     }
     private void stopVoice() {
         releaseInterruptMic();
-        voiceTicket++;
+        captureLease.cancel();
         dictating=false;
         if (voiceActivity!=null) voiceActivity.endVoice();
     }
@@ -558,6 +562,7 @@ final class LivePanel {
         lp.flags&=~LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
     }
     void close() {
+        BrightnessControl.cancel();
         endTalk();
         if(visualSession!=null)visualSession.close();
         reset();
@@ -693,14 +698,15 @@ final class LivePanel {
         if(visualSession!=null)visualSession.onInputCancelled();
     }
     private Intent microphoneIntent(){
-        return new Intent(service,GoalActivity.class).putExtra("session",id).putExtra("ticket",++voiceTicket)
+        return new Intent(service,GoalActivity.class).putExtra("session",id).putExtra("ticket",captureLease.launch(interruptOnly))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_NO_ANIMATION);
     }
     boolean acceptsVoice(int ticket,boolean playback){
-        return ticket==voiceTicket && (playback?interruptOnly:dictating) && !locked();
+        return captureLease.accepts(ticket,playback,locked()) && (playback?interruptOnly:dictating);
     }
     private void startVoice() {
         if(locked() || dictating)return;
+        BrightnessControl.cancel();
         stopLocalSpeech();
         releaseInterruptMic();
         if(visualSession!=null){visualSession.cancelPendingForInterruption();visualSession.stopSpeech();visualSession.hideForInput();}
@@ -739,12 +745,22 @@ final class LivePanel {
         if (dictating) status(conversation.continuous()?"Listening · Say “stop” to finish":
                 conversation.active()?"Voice "+conversation.turn()+" of 3 · "+s:s);
     }
+    // A pause, lost microphone or blocked recording is terminal. A delayed
+    // speaker callback must never start a fresh capture after this point.
+    void voiceInterrupted(String reason){
+        endTalk();
+        stopVoice();
+        visualSession.stopSpeech();
+        fieldText("");
+        voiceDone(reason);
+    }
     void voiceDone(String s) {
+        endTalk();
         if(turn!=null){dictating=false;turn.failed();return;}
         if(marked!=null){dictating=false;marked.listening(false);return;}
         reset();
-        endTalk();
         dictating=false;
+        captureLease.cancel();
         compose(false,s);
         visualSession.onInputCancelled();
     }
@@ -769,6 +785,7 @@ final class LivePanel {
             return;
         }
         if(LiveRules.endTalk(words)){
+            BrightnessControl.cancel();
             endTalk();
             fieldText("");
             if(!visualSession.beginUtterance("stop",true))idle("");
@@ -776,10 +793,10 @@ final class LivePanel {
         }
         // The transparent recorder may still be Android's active window when
         // finish() returns. Wait for the original app before routing any text.
-        settleTranscript(voiceTicket,0);
+        settleTranscript(captureLease.ticket(),0);
     }
     private void settleTranscript(int ticket,int attempt){
-        if(ticket!=voiceTicket || HarnessService.live!=this || dictating || editing)return;
+        if(ticket!=captureLease.ticket() || HarnessService.live!=this || dictating || editing)return;
         String target=window();
         if(!locked() && attempt<8 && (target.isEmpty() ||
                 target.startsWith(service.getPackageName()+" / ") && !target.equals(capturedWindow))){
@@ -805,6 +822,7 @@ final class LivePanel {
     private void submit(){submit(false);}
     private void submit(boolean spoken) {
         if (dictating || field.command().isEmpty()) return;
+        BrightnessControl.cancel();
         String text=field.command();
         defocus();
         fieldText("");
@@ -1028,10 +1046,8 @@ final class LivePanel {
                     }else present(new LiveReply("DeepSeek","Answer",result.body,-1));
                 });
             }catch(Exception e){
-                ui.post(()->{if(cardHost.current())idle(e instanceof SecurityException?"Check your OpenCode Go key.":
-                    e instanceof GoGateway.Busy?"OpenCode Go is rate limited. Try again later.":
-                    e instanceof java.net.SocketTimeoutException?"DeepSeek timed out.":
-                    e instanceof org.json.JSONException?"I couldn’t verify that plan.":"DeepSeek unavailable. Try again.");});
+                ui.post(()->{if(cardHost.current())idle(e instanceof org.json.JSONException
+                    ?"I couldn’t verify that plan.":ProviderErrors.message(e));});
             }
         });
     }
@@ -1520,6 +1536,7 @@ final class LivePanel {
             if(openedLabel!=null){
                 if(screen.opened(openedLabel)){
                     if(host.task.plannerSession!=null){
+                        if(!Hybrid.visualAllowed(service)){idle("Screen sharing is off. Nothing shared.");return;}
                         String excerpt=Hybrid.excerpt(screen.tree.evidence,openedLabel,host.task.app);
                         if(excerpt.isEmpty() || !excerpt.equals(lastEvidence)){
                             lastEvidence=excerpt;
@@ -1813,17 +1830,20 @@ final class LivePanel {
         if(!spoken)endTalk();
         if(visualSession.beginUtterance(text,spoken)) return;
         if(BoardActivity.reviewNotes(service,text,null,spoken)){idle("");return;}
-        if(visualSession.routeEarly(text,spoken)) return;
-        MarkorFlow.cancel();
-        if(MarkorFlow.start(service,text))return;
-        if(BoardActivity.launch(service,text,spoken))return;
-        if(Hybrid.explicit(text) || (Hybrid.enabled(service) && Hybrid.complex(text))){cloud(text,spoken);return;}
         ContactDraft contact=ContactDraft.parse(text);
         if(contact!=null){
             idle("");
             if(!ContactEditor.open(service,contact)){fieldText(text);startEditing();}
             return;
         }
+        if(ContactDraft.structuredRequest(text)){
+            idle("Check the contact name, phone number and email.");return;
+        }
+        if(visualSession.routeEarly(text,spoken)) return;
+        MarkorFlow.cancel();
+        if(MarkorFlow.start(service,text))return;
+        if(BoardActivity.launch(service,text,spoken))return;
+        if(Hybrid.explicit(text) || (Hybrid.enabled(service) && Hybrid.complex(text))){cloud(text,spoken);return;}
         MailDraft draft=MailDraft.parse(text);
         if(draft!=null && !draft.name.isEmpty()){idle("");DraftActivity.launch(service,text);return;}
         if(draft!=null){

@@ -50,12 +50,14 @@ public class GoalActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();
-        if(!valid() || started) return;
+        if(!valid()){interrupt("Voice paused");return;}
+        if(started)return;
         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
-            if(playback){endControl(PlaybackCommands.NONE);return;}
+            if(playback){interrupt("Microphone off");return;}
             if(!requested){requested=true;requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},4);}
             return;
         }
+        if(MicAvailability.busy(this,null)){interrupt("Microphone unavailable");return;}
         started=true;
         if(playback){
             boolean avoidMute=getIntent().getBooleanExtra("avoidMute",false);
@@ -87,20 +89,31 @@ public class GoalActivity extends Activity {
         int command=PlaybackCommands.NONE;
         try(Recognizer recognizer=new Recognizer(Offline.speech(getApplicationContext()),16000,CONTROLS)){
             if(ended)return;
+            if(MicAvailability.busy(this,null))throw new IllegalStateException();
             int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
             input=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,16000,AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,Math.max(min,32000));
-            if(android.media.audiofx.AcousticEchoCanceler.isAvailable()){
-                echo=android.media.audiofx.AcousticEchoCanceler.create(input.getAudioSessionId());
-                if(echo!=null)echo.setEnabled(true);
-            }
+            try{
+                if(android.media.audiofx.AcousticEchoCanceler.isAvailable()){
+                    echo=android.media.audiofx.AcousticEchoCanceler.create(input.getAudioSessionId());
+                    if(echo!=null)echo.setEnabled(true);
+                }
+            }catch(RuntimeException ignored){ /* The restricted grammar works without an echo effect. */ }
             if(ended)return;
             input.startRecording();
+            if(input.getRecordingState()!=AudioRecord.RECORDSTATE_RECORDING)throw new IllegalStateException();
+            long nextCheck=0;
             short[] chunk=new short[800];
             long deadline=SystemClock.elapsedRealtime()+15000;
             while(!ended && SystemClock.elapsedRealtime()<deadline){
+                long now=SystemClock.elapsedRealtime();
+                if(now>=nextCheck){
+                    if(MicAvailability.busy(this,input))throw new IllegalStateException();
+                    nextCheck=now+500;
+                }
                 int n=input.read(chunk,0,chunk.length);
-                if(n<=0 || ended)break;
+                if(ended)return;
+                if(n<=0)throw new IllegalStateException();
                 boolean boundary=recognizer.acceptWaveForm(chunk,n);
                 String words=new JSONObject(boundary?recognizer.getResult():recognizer.getPartialResult())
                     .optString(boundary?"text":"partial","").trim();
@@ -109,16 +122,19 @@ public class GoalActivity extends Activity {
                 else if("stop listening".equals(words) || boundary && "stop".equals(words))command=END_TALK;
                 if(command!=PlaybackCommands.NONE)break;
             }
-        }catch(Exception|LinkageError unavailable){ /* TTS completion can still resume listening. */ }
+        }catch(Exception|LinkageError unavailable){
+            runOnUiThread(()->interrupt("Microphone unavailable"));
+            return;
+        }
         finally{
-            if(echo!=null)echo.release();
-            if(input!=null)input.release();
+            try{if(echo!=null)echo.release();}
+            finally{if(input!=null)input.release();}
         }
         int result=command;
         runOnUiThread(()->endControl(result));
     }
     private void endControl(int command){
-        if(!valid())return;
+        if(!valid()){interrupt("Voice paused");return;}
         endVoice();
         owner.interruptPlayback(command);
     }
@@ -134,10 +150,20 @@ public class GoalActivity extends Activity {
         if(owner!=null && owner.voiceActivity==this) owner.voiceActivity=null;
         finish();overridePendingTransition(0,0);
     }
-    private void complete(String reason){
-        if(playback){endControl(PlaybackCommands.NONE);return;}
-        if(valid()){endVoice();owner.voiceDone(reason);}
+    // A lock or a competing window can invalidate valid() before onPause. Always
+    // release our recorder, but never cancel a newer activity's session.
+    private void interrupt(String reason){
+        if(ended)return;
+        boolean ours=owner!=null && owner==HarnessService.live && owner.voiceActivity==this;
+        endVoice();
+        if(ours)owner.voiceInterrupted(reason);
     }
-    @Override protected void onStop(){ if(started) complete("Voice paused");super.onStop(); }
-    @Override protected void onDestroy(){ complete("Voice paused");super.onDestroy(); }
+    private void complete(String reason){interrupt(reason);}
+    @Override protected void onPause(){
+        // A first-time permission dialog pauses the activity before recording starts.
+        if(started)interrupt("Voice paused");
+        super.onPause();
+    }
+    @Override protected void onStop(){interrupt("Voice paused");super.onStop();}
+    @Override protected void onDestroy(){interrupt("Voice paused");super.onDestroy();}
 }

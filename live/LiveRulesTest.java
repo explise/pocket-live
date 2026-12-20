@@ -2,6 +2,24 @@ package com.pocketharness.live;
 public final class LiveRulesTest {
     public static void main(String[] args) {
         assert LiveRules.startTalk("Please keep listening.");
+        LiveRules.Capture capture=new LiveRules.Capture();
+        assert !capture.accepts(capture.ticket(),false,false);
+        int mic=capture.launch(false);
+        assert capture.accepts(mic,false,false);
+        assert !capture.accepts(mic,true,false);
+        assert !capture.accepts(mic,false,true);
+        capture.cancel();
+        assert !capture.accepts(mic,false,false);
+        int playback=capture.launch(true);
+        assert capture.accepts(playback,true,false);
+        assert !capture.accepts(playback,false,false);
+        assert !capture.accepts(mic,false,false);
+        int resumed=capture.launch(false);
+        assert !capture.accepts(playback,true,false);
+        assert capture.accepts(resumed,false,false);
+        capture.cancel();
+        capture.cancel();
+        assert !capture.accepts(resumed,false,false);
         LiveRules.Conversation talk=new LiveRules.Conversation();
         String win="app / 10";
         assert !talk.active();
