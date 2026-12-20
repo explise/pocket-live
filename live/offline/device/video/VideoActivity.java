@@ -1,12 +1,40 @@
 package com.pocketfixture.video;
 
 import android.app.Activity;
+import android.content.*;
+import android.os.Build;
 import android.os.Bundle;
 import android.widget.*;
+import java.util.*;
 
 /** Offline, synthetic controls. No media, accounts or network. */
 public class VideoActivity extends Activity {
     private LinearLayout page;
+    private boolean handoff,reverse,handoffStale,handoffShowingResults,receiverOn;
+    private String handoffQuery="";
+    private final BroadcastReceiver handoffControl=new BroadcastReceiver(){
+        @Override public void onReceive(Context context,Intent intent){
+            String action=intent.getStringExtra("action");
+            if(action==null)action="";
+            switch(action){
+                case "stale":
+                    handoffStale=true;
+                    if(handoffShowingResults)showHandoffResults(handoffQuery);
+                    else buildHandoffBrowse();
+                    break;
+                case "reverse":
+                    reverse=!reverse;
+                    if(handoffShowingResults)showHandoffResults(handoffQuery);
+                    else buildHandoffBrowse();
+                    break;
+                case "reset":
+                    handoffStale=false;handoffShowingResults=false;handoffQuery="";
+                    buildHandoffBrowse();
+                    break;
+                default:break;
+            }
+        }
+    };
     private void button(String text,Runnable click){
         Button button=new Button(this);
         button.setAllCaps(false);
@@ -20,10 +48,89 @@ public class VideoActivity extends Activity {
         title.setText(text);title.setTextSize(23);page.addView(title);
         android.util.Log.i("FixtureVideo",text);
     }
+    private void heading(String text){
+        TextView title=new TextView(this);
+        title.setText(text);title.setTextSize(23);page.addView(title);
+    }
+    private List<String> handoffRecords(String query){
+        List<String> records=new ArrayList<>();
+        if(query.equalsIgnoreCase("harbor")){
+            records.add("Harbor forecast");records.add("Harbor timetable");
+        }else if(query.equalsIgnoreCase("orchard")){
+            records.add("Orchard forecast");records.add("Orchard schedule");
+        }
+        return records;
+    }
+    private void buildHandoffBrowse(){
+        handoffShowingResults=false;handoffQuery="";
+        page.removeAllViews();
+        heading("Browse");
+        android.util.Log.i("FixtureVideo","Handoff Browse");
+        button("Sky atlas",()->buildHandoffCatalog());
+        button("Library",()->android.util.Log.i("FixtureVideo","Handoff Library"));
+    }
+    private void buildHandoffCatalog(){
+        handoffShowingResults=false;
+        page.removeAllViews();
+        heading("Catalog");
+        android.util.Log.i("FixtureVideo","Handoff Catalog");
+        EditText input=new EditText(this);
+        input.setHint("Search");
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT);
+        page.addView(input);
+        input.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){}
+            public void afterTextChanged(android.text.Editable text){
+                String query=text.toString().trim();
+                if(!query.isEmpty())input.post(()->showHandoffResults(query));
+            }
+        });
+    }
+    private void showHandoffResults(String raw){
+        handoffQuery=raw.trim();handoffShowingResults=true;
+        page.removeAllViews();
+        heading("Results for "+handoffQuery);
+        android.util.Log.i("FixtureVideo","Handoff Results "+handoffQuery);
+        if(handoffStale){
+            TextView changed=new TextView(this);
+            changed.setText("Results updated");changed.setTextSize(15);page.addView(changed);
+        }
+        List<String> records=handoffRecords(handoffQuery);
+        if(reverse)Collections.reverse(records);
+        for(String record:records){
+            TextView row=new TextView(this);
+            row.setText(record);row.setTextSize(21);row.setPadding(20,28,20,28);page.addView(row);
+        }
+        if(records.isEmpty()){
+            TextView empty=new TextView(this);
+            empty.setText("No matching records");empty.setTextSize(18);page.addView(empty);
+        }
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        if(handoff){
+            IntentFilter filter=new IntentFilter("com.pocketfixture.video.HANDOFF");
+            if(Build.VERSION.SDK_INT>=33)registerReceiver(handoffControl,filter,Context.RECEIVER_EXPORTED);
+            else registerReceiver(handoffControl,filter);
+            receiverOn=true;
+        }
+    }
+    @Override protected void onPause(){
+        if(receiverOn){
+            try{unregisterReceiver(handoffControl);}catch(RuntimeException ignored){}
+            receiverOn=false;
+        }
+        super.onPause();
+    }
     public void onCreate(Bundle state){
         super.onCreate(state);
         page=new LinearLayout(this);
         page.setPadding(40,240,40,40);page.setOrientation(LinearLayout.VERTICAL);setContentView(page);
+        if(getIntent().getBooleanExtra("handoff",false)){
+            handoff=true;reverse=getIntent().getBooleanExtra("reverse",false);
+            buildHandoffBrowse();return;
+        }
         if(getIntent().getBooleanExtra("chat",false)){
             title("Lucía Martín");
             TextView selected=new TextView(this);
