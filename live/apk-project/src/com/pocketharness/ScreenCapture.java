@@ -257,7 +257,7 @@ final class ScreenCapture {
         private final int width, height;
         private final List<Frag> fragments = new ArrayList<>();
         int visited, editableCount;
-        boolean passwordSeen, loginSeen, images, imageBlocked;
+        boolean passwordSeen, loginSeen, images, imageBlocked, scrollUp, scrollDown;
         final List<Group> icons = new ArrayList<>();
         Rect viewport;
         String unsafe;
@@ -297,7 +297,18 @@ final class ScreenCapture {
             if (n == null || unsafe != null || depth > 30 || ++visited > 500) { imageBlocked = true; return; }
             if (!pkg.equals(String.valueOf(n.getPackageName()))) { imageBlocked = true; return; }
             if (n.isPassword()) { passwordSeen = true; return; }
-            if (n.isEditable()) { editableCount++; if (n.getText() != null && n.getText().length() > 0) imageBlocked = true; return; }
+            if (n.isEditable()) {
+                editableCount++;
+                boolean empty = android.text.TextUtils.isEmpty(n.getText()) ||
+                    (android.os.Build.VERSION.SDK_INT>=26 && n.isShowingHintText());
+                if (!empty) imageBlocked = true;
+                if (empty && n.isVisibleToUser() && n.isEnabled() && AccessibleScreen.searchEditor(n)) {
+                    Rect box=new Rect();
+                    n.getBoundsInScreen(box);
+                    if(!box.isEmpty()) fragments.add(new Frag("Search","search",box,null,0));
+                }
+                return;
+            }
             if (!n.isVisibleToUser()) return;
 
             Rect raw = new Rect();
@@ -306,6 +317,10 @@ final class ScreenCapture {
                 && raw.left < width && raw.top < height;
             Rect bounds = onScreen ? clamp(raw) : null;
 
+            if (bounds!=null && n.isEnabled() && n.isScrollable()) {
+                scrollUp |= n.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_BACKWARD);
+                scrollDown |= n.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_FORWARD);
+            }
             if (images && !imageBlocked) {
                 if (depth == 0) viewport = bounds;
                 String all = String.valueOf(n.getText()) + " " + n.getContentDescription();
@@ -355,7 +370,7 @@ final class ScreenCapture {
         }
 
         private boolean rowAligned(Frag cluster, Frag next) {
-            if (images && cluster.click != next.click) return false;
+            if ("search".equals(cluster.hint) || "search".equals(next.hint) || cluster.click != next.click) return false;
             int overlap = Math.min(cluster.bounds.bottom, next.bounds.bottom)
                 - Math.max(cluster.bounds.top, next.bounds.top);
             int minHeight = Math.min(cluster.bounds.height(), next.bounds.height());
@@ -465,7 +480,7 @@ final class ScreenCapture {
             try {
                 ScreenFrame frame = new ScreenFrame(turnId, provider, consentRevision, window, items, now);
                 ScreenBinding binding = new ScreenBinding(turnId, provider, consentRevision, window, frame.digest,
-                    now, now + ScreenBinding.TTL_MS, anchors, imageSafe);
+                    now, now + ScreenBinding.TTL_MS, anchors, imageSafe, scrollUp, scrollDown);
                 return new Capture(frame, binding, null);
             } catch (IllegalArgumentException invalid) {
                 return fail("bounded");

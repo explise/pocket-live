@@ -33,7 +33,7 @@ final class AccessibleScreen {
             searchCandidate=null;searchRequest=null;
         }
     }
-    private static boolean searchEditor(AccessibilityNodeInfo n){
+    static boolean searchEditor(AccessibilityNodeInfo n){
         CharSequence hint=android.os.Build.VERSION.SDK_INT>=26?n.getHintText():null;
         String id=n.getViewIdResourceName();
         if(!"Search".equals(FieldLabel.get(hint,id)))return false;

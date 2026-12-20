@@ -47,7 +47,7 @@ final class ScreenBinding {
     final String turnId, provider, window, digest;
     final long consentRevision, capturedAt, expiresAt;
     final List<Anchor> anchors;
-    final boolean imageSafe;
+    final boolean imageSafe,scrollUp,scrollDown;
 
     ScreenBinding(String turnId, String provider, long consentRevision, String window, String digest,
                   long capturedAt, long expiresAt, List<Anchor> anchors) {
@@ -56,6 +56,13 @@ final class ScreenBinding {
 
     ScreenBinding(String turnId, String provider, long consentRevision, String window, String digest,
                   long capturedAt, long expiresAt, List<Anchor> anchors, boolean imageSafe) {
+        this(turnId,provider,consentRevision,window,digest,capturedAt,expiresAt,anchors,imageSafe,false,false);
+    }
+
+    ScreenBinding(String turnId, String provider, long consentRevision, String window, String digest,
+                  long capturedAt, long expiresAt, List<Anchor> anchors, boolean imageSafe, boolean scrollUp, boolean scrollDown) {
+        this.scrollUp=scrollUp;
+        this.scrollDown=scrollDown;
         this.imageSafe = imageSafe;
         if (anchors == null || anchors.size() > ScreenFrame.MAX_ITEMS) throw new IllegalArgumentException("anchors");
         this.turnId = turnId;
