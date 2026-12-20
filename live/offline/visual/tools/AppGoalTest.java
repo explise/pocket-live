@@ -160,11 +160,56 @@ public final class AppGoalTest {
         assert !RecentTurns.followUp("Open Camera");
     }
 
+    private static void compoundDraftGoal(){
+        String[] valid={
+            "Open Fixture Video and find Aurora and draft an email about the result",
+            "In Fixture Video, find Harbor and draft an email about it",
+            "Find Orchard in Fixture Video, and draft an email regarding the public result",
+            "Open Fixture Video and find Nova, then draft an email about that result",
+            "Open Fixture Video and find Nova and write an email about the title",
+            "Find Nova in Fixture Video and compose an email about it"
+        };
+        for(String request:valid){
+            AppGoal goal=AppGoal.route(request,true);
+            assert goal!=null && goal.draftResult && goal.app.equals("Fixture Video") && !goal.media && goal.image==null:request;
+            assert !goal.request.contains("draft") && !goal.request.contains("email") && !goal.request.contains("compose"):goal.request;
+            assert goal.topic!=null && !goal.topic.contains("draft") && !goal.topic.contains("email"):goal.topic;
+            assert AppGoal.route(request,false)==null:request;
+        }
+        AppGoal open=AppGoal.route("Open Fixture Video and find Aurora and draft an email about the result",true);
+        assert open.request.equals("Open Fixture Video and find Aurora"):open.request;
+        assert open.topic.equals("find Aurora"):open.topic;
+        AppGoal inside=AppGoal.route("In Fixture Video, find Harbor and draft an email about it",true);
+        assert inside.request.equals("In Fixture Video, find Harbor"):inside.request;
+        AppGoal suffix=AppGoal.route("Find Orchard in Fixture Video, and draft an email regarding the public result",true);
+        assert suffix.request.equals("Find Orchard in Fixture Video"):suffix.request;
+        for(String bad:new String[]{
+            "Find Aurora and draft an email about the result",
+            "Open Fixture Video and find Aurora and draft an email to alex@example.com about the result",
+            "Open Fixture Video and find Aurora and draft an email to Alex about the result",
+            "Open Fixture Video and find Aurora and send an email about the result",
+            "Open Fixture Video and delete Aurora and draft an email about it",
+            "Open Fixture Video and find Aurora and draft a message about the result",
+            "Open Fixture Video and find Aurora and draft an email about the result and send it",
+            "Open Fixture Video and find Aurora and draft an email about the weather",
+            "Open Fixture Video and find Aurora and open Settings and draft an email about it",
+            "Open YouTube and play jazz and draft an email about the result",
+            "Open Fixture Video and find Aurora; draft an email about it",
+            "Draft an email about the result",
+            "Open Fixture Video and find Aurora and draft an email about it to Sam"
+        }) assert AppGoal.route(bad,true)==null:bad;
+        AppGoal normal=AppGoal.route("Open Fixture Video and find Aurora",true);
+        assert normal!=null && !normal.draftResult && normal.request.equals("Open Fixture Video and find Aurora");
+        AppGoal history=AppGoal.route("Open Fixture Video and go to History",true);
+        assert history!=null && !history.draftResult;
+    }
+
     public static void main(String[] args)throws Exception{
         recentTurns();
         pictures();
         modelLoop();
         clarification();
+        compoundDraftGoal();
         String emojiTitle="🌊"+String.join("",Collections.nCopies(99,"a"));
         new ScreenFrame.Item("n1",emojiTitle,"button","",0);
         AppGoal goal=AppGoal.parse("Open YouTube and play something");

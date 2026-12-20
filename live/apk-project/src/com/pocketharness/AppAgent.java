@@ -11,11 +11,16 @@ import org.json.JSONObject;
 
 /** One cancellable, app-scoped task. Every model step is grounded again before dispatch. */
 final class AppAgent {
+    interface ResultOwner {
+        boolean awaitingResult();
+        void resultVerified(String label,ScreenFrame frame,ScreenBinding binding,GoCredential.Binding provider,boolean spoken);
+    }
     private static final ExecutorService WORK=Executors.newFixedThreadPool(2);
     private final Handler ui=new Handler(Looper.getMainLooper());
     private final HarnessService service;
     private final LivePanel panel;
     private final AppGoal goal;
+    private final ResultOwner resultOwner;
     private final String session=UUID.randomUUID().toString();
     private final GoCredential.Binding provider;
     private String pkg, previous="", destination="";
@@ -31,7 +36,11 @@ final class AppAgent {
     private volatile VisualGateway.Transport transport;
 
     AppAgent(HarnessService service,LivePanel panel,AppGoal goal){
-        this.service=service;this.panel=panel;this.goal=goal;
+        this(service,panel,goal,null);
+    }
+
+    AppAgent(HarnessService service,LivePanel panel,AppGoal goal,ResultOwner resultOwner){
+        this.service=service;this.panel=panel;this.goal=goal;this.resultOwner=resultOwner;
         provider=goal.image==null && Hybrid.visualAllowed(service)?GoCredential.binding(Hybrid.prefs(service)):null;
     }
 
@@ -287,7 +296,7 @@ final class AppAgent {
                     if(goal.image!=null){finish("The pictures changed. Try again.");return;}
                     trace.rejected("Screen changed before execution. Replan from new ids.");observe(160);return;
                 }
-                execute(step,fresh.binding);
+                execute(step,fresh.binding,fresh.frame);
             });
         }catch(VisualGateway.SourceChanged changed){retry("Screen moved. Observe it again.");}
         catch(VisualJson.Error malformed){retry("Use exactly one valid JSON tool call.");}
@@ -295,13 +304,20 @@ final class AppAgent {
         finally{transport=null;}
     }
 
-    private void execute(AgentStep step,ScreenBinding screen){
-        if(!current() || !screen.window.equals(ScreenCapture.activeWindow(service)) ||
+    private void execute(AgentStep step,ScreenBinding screen,ScreenFrame freshFrame){
+        if(!current() || screen.window==null || !screen.window.equals(ScreenCapture.activeWindow(service)) ||
                 ScreenCapture.unsafeWindow(service,screen.window)!=null){finish("The screen changed. Stopped.");return;}
         if(step.tool.equals("ask")){ask(step.text,screen);return;}
         if(!trace.reserve(step,screen)){retry("Repeated action blocked. Choose another path.");return;}
         ScreenBinding.Anchor a=screen.anchor(step.id);
         if(step.tool.equals("finish")){
+            if(goal.draftResult){
+                if(resultOwner!=null && resultOwner.awaitingResult())
+                    verifyResult(step,screen,freshFrame,a);
+                else
+                    finish("The result is no longer active.");
+                return;
+            }
             finish("On screen · "+a.itemLabel);return;
         }
         boolean dispatched=false;
@@ -323,7 +339,11 @@ final class AppAgent {
                 default:
                     AccessibilityNodeInfo root=ScreenCapture.rootFor(service,screen.window);
                     if(root==null && goal.image!=null){finish("The picture disappeared.");return;}
-                    if(root==null){retry("Target disappeared.");return;}
+                    if(root==null){
+                        trace.executed(step,screen,false);
+                        ui.post(()->{if(!cancelled)observe(180);});
+                        return;
+                    }
                     try{
                         switch(step.tool){
                             case "scroll":
@@ -356,6 +376,50 @@ final class AppAgent {
         if(step.tool.equals("search_app"))goal.searched=true;
         goal.selected=video && dispatched;
         observe(!dispatched?150:step.tool.equals("wait")?800:video?650:300);
+    }
+
+    // A review label leaves the source app only after a fresh same-screen check.
+    private void verifyResult(final AgentStep step,final ScreenBinding screen,final ScreenFrame frame,
+                              final ScreenBinding.Anchor anchor){
+        if(!current() || frame==null || screen==null || anchor==null ||
+                !screen.window.equals(ScreenCapture.activeWindow(service)) ||
+                ScreenCapture.unsafeWindow(service,screen.window)!=null){
+            finish("The result changed. Stopped.");return;
+        }
+        final String label=anchor.itemLabel;
+        WORK.execute(()->{
+            ScreenCapture.Recheck checked;
+            try{
+                if(!current() || !screen.window.equals(ScreenCapture.activeWindow(service)))
+                    checked=new ScreenCapture.Recheck(ScreenCapture.Status.STALE,null,null,"window");
+                else
+                    checked=ScreenCapture.recheck(service,frame,screen,SystemClock.elapsedRealtime());
+            }catch(RuntimeException failure){
+                checked=new ScreenCapture.Recheck(ScreenCapture.Status.STALE,null,null,"unavailable");
+            }
+            final ScreenCapture.Recheck settled=checked;
+            ui.post(()->{
+                if(cancelled)return;
+                if(!current()){finish("Task cancelled.");return;}
+                if(settled.status!=ScreenCapture.Status.SAME || settled.frame==null || settled.binding==null ||
+                        !settled.frame.window.equals(ScreenCapture.activeWindow(service)) ||
+                        ScreenCapture.unsafeWindow(service,settled.frame.window)!=null){
+                    finish("The result changed. Stopped.");return;
+                }
+                ScreenFrame.Item item=settled.frame.find(step.id);
+                ScreenBinding.Anchor fresh=settled.binding.anchor(step.id);
+                if(item==null || fresh==null || !item.label.equals(label) || !item.label.equals(anchor.itemLabel) ||
+                        fresh.clickable || AgentStep.risky(item.label) || !goal.matchesEvidence(item.label)){
+                    finish("The result changed. Stopped.");return;
+                }
+                if(goal.draftResult && resultOwner!=null && resultOwner.awaitingResult()){
+                    cancel();
+                    resultOwner.resultVerified(item.label,settled.frame,settled.binding,provider,spoken);
+                    return;
+                }
+                finish("On screen · "+item.label);
+            });
+        });
     }
 
     private boolean click(AccessibilityNodeInfo root,ScreenBinding.Anchor a,String window){

@@ -15,7 +15,7 @@ import static android.view.WindowManager.LayoutParams;
 import com.pocketharness.live.HarnessService.Node;
 
 /** Lives with the accessibility service, independent of the chat activity. */
-final class LivePanel {
+final class LivePanel implements AppAgent.ResultOwner {
     private final LivePulse pulse;
     private String imageSource="", imageDigest="";
     private long imageUntil;
@@ -307,6 +307,7 @@ final class LivePanel {
         return true;
     }
     void taskFinished(String pkg,String message){
+        if(taskRun!=null)clearTaskRun();
         if(handsFree() && pkg!=null && pkg.equals(ScreenCapture.packageOf(window())) && arrive(window()))
             completed(message);
         else idle(message);
@@ -435,6 +436,19 @@ final class LivePanel {
     private final LiveStyle style;
     private final LayoutParams lp;
     VisualSession visualSession;
+    private TaskRun taskRun;
+    private long taskGeneration, taskStartedAt;
+    private TaskProgress taskProgress;
+    private boolean reviewActive, reviewBusy, reviewSpoken;
+    private long reviewGeneration, reviewVoiceTicket;
+    private int reviewEpoch;
+    private ScreenFrame reviewFrame;
+    private ScreenBinding reviewBinding;
+    private GoCredential.Binding reviewProvider;
+    private String reviewLabel="";
+    private final VoiceTurn voiceTurn=new VoiceTurn();
+    private final Runnable reviewTimeout=this::onReviewTimeout;
+    private final Runnable reviewRecheck=this::checkReviewSource;
     private String goal;
     private English model;
     private English.Step action;
@@ -702,7 +716,8 @@ final class LivePanel {
             card.setScaleX(.88f);
             card.animate().scaleX(1f).setDuration(180).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
         }
-        int maxY=service.getResources().getDisplayMetrics().heightPixels-dp(replyView!=null?410:message.getVisibility()==View.VISIBLE?300:170);
+        int reserved=replyView!=null?410:taskProgress!=null?300:message.getVisibility()==View.VISIBLE?300:170;
+        int maxY=service.getResources().getDisplayMetrics().heightPixels-dp(reserved);
         lp.y=editing?dp(10):Math.max(dp(4),Math.min(restingY,maxY));
         if(replyView instanceof ChatCard && !placedByHand){
             Rect box=((ChatCard)replyView).source.composer;
@@ -945,6 +960,11 @@ final class LivePanel {
         String text=field.command();
         defocus();
         fieldText("");
+        if(reviewActive){
+            String stripped=Hybrid.strip(text).trim();
+            if(handleReviewUtterance(stripped))return;
+            failTask("");
+        }
         if(RecentTurns.clearCommand(Hybrid.strip(text))){clearConversation();return;}
         if(answering()){
             questionTurn++;stopLocalSpeech();rules.reset();stopVoice();
@@ -1071,7 +1091,10 @@ final class LivePanel {
     void pursue(AppGoal task,boolean spoken){
         reset();pending.clear();forgetQuestion();if(!spoken)endTalk();stopVoice();defocus();fieldText("");
         goal=task.request;
-        appAgent=new AppAgent(service,this,task);
+        if(task.draftResult){
+            startTaskRun();
+            appAgent=new AppAgent(service,this,task,this);
+        }else appAgent=new AppAgent(service,this,task);
         appAgent.start(spoken);
     }
     private int reset() {
@@ -1086,12 +1109,337 @@ final class LivePanel {
         waitingForAndroid=false;
         idForPoint++;
         clearReply();
+        clearTaskRun();
         preview=Collections.emptyList();
         ui.removeCallbacks(previewLater);
         ui.removeCallbacks(shrink);
         marker.clear();
 
         return rules.reset();
+    }
+
+    // ------------------------------------------------------------------ verified result review
+
+    @Override public boolean awaitingResult(){
+        return HarnessService.live==this && taskRun!=null && taskRun.stage()==TaskRun.Stage.SEARCH;
+    }
+
+    private boolean reviewConsentCurrent(GoCredential.Binding provider){
+        return provider!=null && Hybrid.visualAllowed(service)
+            && GoCredential.current(Hybrid.prefs(service),provider);
+    }
+
+    private String reviewProblem(){
+        if(locked())return "Screen locked. Review cancelled.";
+        if(reviewProvider==null || !reviewConsentCurrent(reviewProvider))
+            return "Provider settings changed. Review cancelled.";
+        if(reviewBinding==null || reviewBinding.window.isEmpty()
+                || !reviewBinding.window.equals(ScreenCapture.activeWindow(service))
+                || ScreenCapture.unsafeWindow(service,reviewBinding.window)!=null)
+            return "Screen changed. Review cancelled.";
+        return "";
+    }
+
+    private boolean reviewBasicValid(){
+        return reviewActive && taskRun!=null && reviewFrame!=null && reviewBinding!=null && reviewProblem().isEmpty();
+    }
+
+    private void startTaskRun(){
+        taskGeneration++;
+        taskStartedAt=SystemClock.elapsedRealtime();
+        taskRun=new TaskRun(taskGeneration,taskStartedAt);
+        reviewActive=false;reviewBusy=false;reviewSpoken=false;reviewLabel="";
+        reviewFrame=null;reviewBinding=null;reviewProvider=null;reviewGeneration=0;reviewEpoch++;
+        ui.removeCallbacks(reviewTimeout);ui.removeCallbacks(reviewRecheck);
+        reviewVoiceTicket=0;voiceTurn.cancel();
+        if(taskProgress==null)taskProgress=new TaskProgress(service);
+        if(taskProgress.getParent()==null){
+            int index=card.indexOfChild(row);
+            card.addView(taskProgress,index<0?-1:index,new LinearLayout.LayoutParams(-1,-2));
+        }
+        renderTaskProgress();
+        layout();
+        ui.postDelayed(reviewTimeout,TaskRun.TTL_MS);
+    }
+
+    private void renderTaskProgress(){
+        if(taskProgress==null)return;
+        if(taskRun==null){
+            card.removeView(taskProgress);taskProgress=null;return;
+        }
+        TaskRun.Stage stage=taskRun.stage();
+        if(stage==TaskRun.Stage.SEARCH){
+            final long generation=taskGeneration;
+            taskProgress.render(stage,"",null,()->cancelReview(generation));
+        }else if(stage==TaskRun.Stage.REVIEW){
+            final long generation=reviewGeneration;
+            taskProgress.render(stage,reviewLabel,()->acceptReview(generation),()->cancelReview(generation));
+        }else{
+            taskProgress.render(stage,"",null,null);
+        }
+    }
+
+    private void clearTaskRun(){
+        boolean hadVoice=reviewVoiceTicket!=0;
+        ui.removeCallbacks(reviewTimeout);
+        ui.removeCallbacks(reviewRecheck);
+        if(taskRun!=null){taskRun.cancel();taskRun=null;}
+        voiceTurn.cancel();reviewVoiceTicket=0;
+        if(hadVoice)stopLocalSpeech();
+        reviewActive=false;reviewBusy=false;reviewSpoken=false;reviewLabel="";
+        reviewFrame=null;reviewBinding=null;reviewProvider=null;reviewGeneration=0;reviewEpoch++;
+        if(taskProgress!=null){card.removeView(taskProgress);taskProgress=null;}
+    }
+
+    private void failTask(String message){
+        boolean hadVoice=reviewVoiceTicket!=0;
+        ui.removeCallbacks(reviewTimeout);
+        ui.removeCallbacks(reviewRecheck);
+        if(taskRun!=null){taskRun.cancel();taskRun=null;}
+        voiceTurn.cancel();reviewVoiceTicket=0;
+        if(hadVoice)stopLocalSpeech();
+        reviewActive=false;reviewBusy=false;reviewSpoken=false;reviewLabel="";
+        reviewFrame=null;reviewBinding=null;reviewProvider=null;reviewGeneration=0;reviewEpoch++;
+        if(taskProgress!=null){card.removeView(taskProgress);taskProgress=null;}
+        if(!message.isEmpty())idle(message);
+    }
+
+    @Override public void resultVerified(String label,ScreenFrame frame,ScreenBinding binding,
+                                         GoCredential.Binding provider,boolean spoken){
+        if(taskRun==null || taskRun.stage()!=TaskRun.Stage.SEARCH || frame==null || binding==null
+                || !binding.matches(frame)){
+            failTask("The result changed. Stopped.");return;
+        }
+        if(!frame.window.equals(ScreenCapture.activeWindow(service)) || locked()
+                || ScreenCapture.unsafeWindow(service,frame.window)!=null
+                || !reviewConsentCurrent(provider)){
+            failTask("The result changed. Stopped.");return;
+        }
+        long now=SystemClock.elapsedRealtime();
+        long generation=taskGeneration;
+        if(!taskRun.offer(generation,now,label)){
+            boolean expired=taskRun.stage()==TaskRun.Stage.EXPIRED;
+            failTask(expired?"The result expired. Stopped.":"That result can’t be carried over.");
+            return;
+        }
+        appAgent=null;
+        marker.clear();
+        context.clear();
+        imageSource="";imageDigest="";imageUntil=0;
+        reviewActive=true;reviewBusy=false;reviewGeneration=generation;reviewLabel=label;
+        reviewFrame=frame;reviewBinding=binding;reviewProvider=provider;reviewSpoken=spoken;
+        reviewEpoch++;
+        reviewVoiceTicket=voiceTurn.begin();
+        ui.removeCallbacks(reviewTimeout);
+        long elapsed=Math.max(0,now-taskStartedAt);
+        long remaining=TaskRun.TTL_MS-elapsed;
+        if(remaining<1)remaining=1;
+        ui.postDelayed(reviewTimeout,remaining);
+        renderTaskProgress();
+        layout();
+        if(spoken && voiceTurn.current(reviewVoiceTicket))sayReviewPrompt(label);
+    }
+
+    private void sayReviewPrompt(String label){
+        final long ticket=reviewVoiceTicket;
+        if(ticket==0 || !voiceTurn.current(ticket) || !reviewActive)return;
+        String line="Result ready: "+label+". Say or tap prepare draft, or cancel.";
+        if(line.length()>260 || Hybrid.sensitive(line))
+            line="Result ready. Say or tap prepare draft, or cancel.";
+        stopLocalSpeech();
+        localVoice=new BoardVoice(service,new BoardVoice.Listener(){
+            @Override public void started(String words){
+                if(!voiceTurn.current(ticket) || !reviewActive)return;
+                visualSpeechStarted(words);
+            }
+            @Override public void finished(boolean ok){
+                if(!voiceTurn.current(ticket) || !reviewActive)return;
+                stopLocalSpeech();
+                releaseInterruptMic();
+                scheduleFollowUp(ok?350:1100);
+            }
+        });
+        localVoice.say(line,null);
+    }
+
+    private void stopReviewVoice(){
+        if(reviewVoiceTicket!=0){
+            if(voiceTurn.current(reviewVoiceTicket))voiceTurn.finish(reviewVoiceTicket);
+            else voiceTurn.cancel();
+            reviewVoiceTicket=0;
+        }else voiceTurn.cancel();
+        if(localVoice!=null)stopLocalSpeech();
+        releaseInterruptMic();
+    }
+
+    private boolean handleReviewUtterance(String text){
+        if(!reviewActive || text==null || text.isEmpty())return false;
+        String lower=text.trim().toLowerCase(Locale.ROOT).replaceAll("[.!?]+$","").trim();
+        if(lower.matches("^(?:please )?prepare (?:the )?draft$")){
+            acceptReview(reviewGeneration);
+            return true;
+        }
+        if(Clarifications.cancel(text) || LiveRules.endTalk(text) || lower.matches("^(?:no|cancel|stop|never ?mind)$")){
+            cancelReview(reviewGeneration);
+            return true;
+        }
+        return false;
+    }
+
+    private void acceptReview(final long generation){
+        if(!reviewActive || taskRun==null || generation!=reviewGeneration || generation!=taskGeneration || reviewBusy)return;
+        if(!reviewBasicValid()){
+            String problem=reviewProblem();
+            failTask(problem.isEmpty()?"The review is no longer active.":problem);
+            return;
+        }
+        stopReviewVoice();
+        reviewBusy=true;
+        final int epoch=reviewEpoch;
+        final ScreenFrame frame=reviewFrame;
+        final ScreenBinding binding=reviewBinding;
+        final GoCredential.Binding provider=reviewProvider;
+        final String expected=reviewLabel;
+        final boolean voiced=reviewSpoken;
+        READS.execute(()->{
+            ScreenCapture.Recheck checked;
+            try{
+                boolean eligible=provider!=null && Hybrid.visualAllowed(service)
+                    && GoCredential.current(Hybrid.prefs(service),provider)
+                    && frame.window.equals(ScreenCapture.activeWindow(service));
+                checked=eligible?ScreenCapture.recheck(service,frame,binding,SystemClock.elapsedRealtime())
+                    :new ScreenCapture.Recheck(ScreenCapture.Status.STALE,null,null,"changed");
+            }catch(RuntimeException failure){
+                checked=new ScreenCapture.Recheck(ScreenCapture.Status.STALE,null,null,"unavailable");
+            }
+            final ScreenCapture.Recheck settled=checked;
+            ui.post(()->acceptReviewVerified(generation,epoch,voiced,expected,settled));
+        });
+    }
+
+    private void acceptReviewVerified(long generation,int epoch,boolean voiced,String expected,
+                                      ScreenCapture.Recheck settled){
+        if(!reviewActive || taskRun==null || generation!=reviewGeneration || generation!=taskGeneration
+                || epoch!=reviewEpoch || !reviewBusy)return;
+        if(!reviewBasicValid()){
+            String problem=reviewProblem();
+            failTask(problem.isEmpty()?"The review is no longer active.":problem);
+            return;
+        }
+        if(settled.status!=ScreenCapture.Status.SAME || settled.frame==null || settled.binding==null){
+            failTask("The result changed. Nothing opened.");
+            return;
+        }
+        String foundId=null;
+        for(ScreenFrame.Item item:settled.frame.items){
+            if(item.label.equals(expected)){foundId=item.id;break;}
+        }
+        ScreenBinding.Anchor anchor=foundId==null?null:settled.binding.anchor(foundId);
+        if(anchor==null || anchor.clickable || AgentStep.risky(expected) || !expected.equals(anchor.itemLabel)){
+            failTask("The result changed. Nothing opened.");
+            return;
+        }
+        long now=SystemClock.elapsedRealtime();
+        if(!taskRun.accept(generation,now)){
+            boolean expired=taskRun.stage()==TaskRun.Stage.EXPIRED;
+            failTask(expired?"The result expired. Nothing opened.":"The review is no longer active.");
+            return;
+        }
+        String label=taskRun.take(generation,now);
+        if(label.isEmpty()){
+            boolean expired=taskRun.stage()==TaskRun.Stage.EXPIRED;
+            failTask(expired?"The result expired. Nothing opened.":"The review is no longer active.");
+            return;
+        }
+        // The accepted public label is consumed once. Clear screen-derived state
+        // and pending callbacks before switching to the local draft preview.
+        voiceTurn.cancel();reviewVoiceTicket=0;
+        if(localVoice!=null)stopLocalSpeech();
+        ui.removeCallbacks(reviewTimeout);ui.removeCallbacks(reviewRecheck);
+        marker.clear();
+        context.clear();
+        imageSource="";imageDigest="";imageUntil=0;
+        reviewActive=false;reviewBusy=false;reviewSpoken=false;reviewLabel="";
+        reviewFrame=null;reviewBinding=null;reviewProvider=null;reviewGeneration=0;reviewEpoch++;
+        if(taskProgress!=null){card.removeView(taskProgress);taskProgress=null;}
+        if(visualSession!=null){visualSession.cancelPendingForInterruption();visualSession.stopSpeech();}
+        MailDraft preview=MailDraft.review("","Result",label);
+        taskRun=null;
+        try{
+            DraftActivity.launchReview(service,preview.name,preview.subject,preview.body,voiced);
+        }catch(RuntimeException blocked){
+            idle("Couldn’t open the draft preview. Nothing sent.");
+            return;
+        }
+        HarnessService.stopLive();
+    }
+
+    private void cancelReview(long generation){
+        if(taskRun==null || generation!=taskGeneration)return;
+        TaskRun.Stage stage=taskRun.stage();
+        if(stage!=TaskRun.Stage.REVIEW && stage!=TaskRun.Stage.SEARCH)return;
+        stopReviewVoice();
+        taskRun.cancel();
+        failTask("Task cancelled.");
+    }
+
+    private void onReviewTimeout(){
+        if(taskRun==null)return;
+        long now=SystemClock.elapsedRealtime();
+        TaskRun.Stage stage=taskRun.stage();
+        if(stage==TaskRun.Stage.SEARCH){
+            taskRun.offer(taskGeneration,now,"");
+            if(taskRun!=null && taskRun.stage()==TaskRun.Stage.EXPIRED)failTask("Task expired.");
+            else if(taskRun!=null){
+                long remaining=TaskRun.TTL_MS-Math.max(0,now-taskStartedAt);
+                if(remaining>0)ui.postDelayed(reviewTimeout,remaining);
+            }
+            return;
+        }
+        if(stage!=TaskRun.Stage.REVIEW)return;
+        taskRun.take(reviewGeneration,now);
+        if(taskRun!=null && taskRun.stage()==TaskRun.Stage.EXPIRED)failTask("The result expired. Nothing opened.");
+        else if(taskRun!=null){
+            long remaining=TaskRun.TTL_MS-Math.max(0,now-taskStartedAt);
+            if(remaining>0)ui.postDelayed(reviewTimeout,remaining);
+        }
+    }
+
+    private void checkReviewSource(){
+        if(!reviewActive || taskRun==null || taskRun.stage()!=TaskRun.Stage.REVIEW)return;
+        if(!reviewBasicValid()){
+            String problem=reviewProblem();
+            failTask(problem.isEmpty()?"Screen changed. Review cancelled.":problem);
+            return;
+        }
+        final long generation=reviewGeneration;
+        final int epoch=reviewEpoch;
+        final ScreenFrame frame=reviewFrame;
+        final ScreenBinding binding=reviewBinding;
+        final GoCredential.Binding provider=reviewProvider;
+        READS.execute(()->{
+            ScreenCapture.Recheck checked;
+            try{
+                boolean eligible=provider!=null && Hybrid.visualAllowed(service)
+                    && GoCredential.current(Hybrid.prefs(service),provider)
+                    && frame.window.equals(ScreenCapture.activeWindow(service));
+                checked=eligible?ScreenCapture.recheck(service,frame,binding,SystemClock.elapsedRealtime())
+                    :new ScreenCapture.Recheck(ScreenCapture.Status.STALE,null,null,"window_or_consent");
+            }catch(RuntimeException failure){
+                checked=new ScreenCapture.Recheck(ScreenCapture.Status.STALE,null,null,"unavailable");
+            }
+            final ScreenCapture.Recheck settled=checked;
+            ui.post(()->{
+                if(!reviewActive || taskRun==null || generation!=reviewGeneration || epoch!=reviewEpoch)return;
+                if(!reviewBasicValid()){
+                    String problem=reviewProblem();
+                    failTask(problem.isEmpty()?"Screen changed. Review cancelled.":problem);
+                    return;
+                }
+                if(settled.status!=ScreenCapture.Status.SAME)
+                    failTask("The result changed. Review cancelled.");
+            });
+        });
     }
     private void dispatchPhone(PhoneCommand command,int token,int retry) {
         if(!rules.current(token)) return;
@@ -1126,10 +1474,20 @@ final class LivePanel {
         });
     };
     void resize(){
+        if(reviewActive)failTask("Screen rotated. Review cancelled.");
         if(visualSession!=null)visualSession.onConfigurationChanged();
         layout();
     }
     void onScreenEvent(){
+        if(reviewActive){
+            if(!reviewBasicValid()){
+                String problem=reviewProblem();
+                failTask(problem.isEmpty()?"Screen changed. Review cancelled.":problem);
+                return;
+            }
+            ui.removeCallbacks(reviewRecheck);
+            ui.postDelayed(reviewRecheck,200);
+        }
         if(replyView instanceof ChatCard && !dictating){
             ChatCard view=(ChatCard)replyView;
             if(!view.source.window.equals(window())){idle("");return;}

@@ -6,19 +6,28 @@ import java.util.regex.*;
 /** Goal and bounded action menu shared by the Android runner and deterministic replays. */
 final class AppGoal {
     static final String YOUTUBE="com.google.android.youtube";
+    private static final Pattern DRAFT_DESTINATION=Pattern.compile(
+        "(?i)^(.+?)\\s*(?:,\\s*|\\s+)(?:and\\s+)?(?:then\\s+)?(?:draft|write|compose)\\s+(?:an?\\s+)?(?:e-?mail|mail)\\s+"
+        +"(?:about|regarding|on)\\s+(?:it|(?:(?:the|that|this|its|my)\\s+)?"
+        +"(?:(?:confirmed|public|visible|found|selected)\\s+)*(?:result|finding|title|answer|selection))[.!]?$");
     final String request, app, topic;
     final boolean media;
     final ImageRequest image;
+    final boolean draftResult;
     final Clarifications clarifications=new Clarifications();
     final List<String> history=new ArrayList<>();
     final Set<String> tried=new HashSet<>();
     boolean searched, selected;
     int scrolls;
     private AppGoal(String request,String app,String topic,boolean media){
-        this(request,app,topic,media,null);
+        this(request,app,topic,media,null,false);
     }
     private AppGoal(String request,String app,String topic,boolean media,ImageRequest image){
+        this(request,app,topic,media,image,false);
+    }
+    private AppGoal(String request,String app,String topic,boolean media,ImageRequest image,boolean draftResult){
         this.image=image;
+        this.draftResult=draftResult;
         this.request=request;this.app=app;this.topic=topic;this.media=media;
     }
     private static final String YT="(?:the )?(?:you ?tube|yt)(?: app)?";
@@ -48,9 +57,48 @@ final class AppGoal {
         return new AppGoal(s,route.group(1),target,false);
     }
 
+    /** A narrow browsing-plus-draft goal: the browsing clause is parsed without the draft destination. */
+    private static AppGoal compoundGoal(String raw){
+        if(raw==null || raw.length()>400 || LiveRules.cancelled(raw) || raw.matches("(?s).*\\p{C}.*")
+                || raw.matches("(?s).*[;\\r\\n].*"))return null;
+        String s=raw.trim().replaceAll(" +"," ").replaceFirst("[.!?]+$","")
+            .replaceFirst("(?i)^(?:(?:please|can you|could you|would you|ask deep ?seek(?: to)?) +)+","");
+        Matcher destination=DRAFT_DESTINATION.matcher(s);
+        if(!destination.matches())return null;
+        String browse=destination.group(1).trim();
+        if(browse.length()<2 || s.matches("(?is).*@.*|.*https?://.*|.*www\\..*|.*\\p{Cf}.*"))return null;
+        if(browse.matches("(?i).*\\b(?:draft|email|e-mail|compose|send|reply|forward|post|publish|share|submit|delete|remove|"
+                +"erase|discard|buy|purchase|pay|order|book|reserve|transfer|donate|subscribe|unsubscribe|install|uninstall|"
+                +"download|upload|grant|allow|approve|authorize|password|passcode|otp|pin|token|secret|cvv|verification|"
+                +"security code|api key|bank|account number|credit card|sign in|log in|login|call|dial)\\b.*"))return null;
+        AppGoal base=routeSingle(browse,true);
+        if(base==null || base.media || base.image!=null || base.topic==null || base.topic.trim().isEmpty())return null;
+        if(base.app==null || base.app.trim().isEmpty() || base.app.equalsIgnoreCase("this screen")
+                || base.app.matches("(?i).*\\b(?:and|then|or|draft|email|e-mail|send|delete|open|find|search|tap|click|compose)\\b.*")
+                || base.app.matches(".*[,;].*"))return null;
+        String topic=base.topic.trim();
+        if(topic.matches("(?i).*\\b(?:and|then)\\s+(?:open|launch|start|tap|click|press|search|find|locate|look|show|browse|"
+                +"play|watch|type|scroll|delete|send|share|post|save|edit|create|call|message|buy|pay|book|transfer|allow|"
+                +"grant|confirm|approve|authorize|enable|disable|toggle|install|uninstall|download|upload|reset|remove|clear)\\b.*"))return null;
+        if(topic.matches("(?i).*\\b(?:send|reply|forward|post|publish|share|submit|delete|remove|erase|discard|buy|purchase|"
+                +"pay|order|book|reserve|transfer|donate|subscribe|unsubscribe|install|uninstall|download|upload|grant|allow|"
+                +"accept|confirm|approve|authorize|password|passcode|otp|pin|token|secret|sign in|log in|login|call|dial)\\b.*"))return null;
+        return new AppGoal(base.request,base.app,topic,false,null,true);
+    }
+
     // General route is enabled only when the provider may observe the target app.
     // Local shortcuts keep their existing dispatch and work without sharing.
     static AppGoal route(String raw,boolean allowModel){
+        if(allowModel && raw!=null){
+            String normalized=raw.trim().replaceAll(" +"," ").replaceFirst("[.!?]+$","")
+                .replaceFirst("(?i)^(?:(?:please|can you|could you|would you|ask deep ?seek(?: to)?) +)+","");
+            if(normalized.matches("(?i).*\\b(?:draft|write|compose)\\s+(?:an?\\s+)?(?:e-?mail|mail)\\b.*"))
+                return compoundGoal(raw);
+        }
+        return routeSingle(raw,allowModel);
+    }
+
+    private static AppGoal routeSingle(String raw,boolean allowModel){
         AppGoal simple=parse(raw);
         if(simple!=null || !allowModel || raw==null || raw.length()>400 || LiveRules.cancelled(raw)
                 || raw.matches("(?s).*\\p{C}.*"))return simple;
