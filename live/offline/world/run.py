@@ -12,6 +12,7 @@ import sys
 import time
 from importlib.metadata import version
 from contextlib import ExitStack
+from xml.etree import ElementTree
 
 APP = "com.pocketharness.live"
 SERVICE = APP + "/.HarnessService"
@@ -76,6 +77,27 @@ def wait(fn, message, seconds=8):
     raise RuntimeError(message)
 
 
+def save_progress(path, result):
+    """Expose validated scores before a slow teardown or emulator disconnect."""
+    result["summary"] = scores(result["results"])
+    pending = path.with_suffix(".tmp")
+    pending.write_text(json.dumps(result, indent=2) + "\n")
+    pending.replace(path)
+
+
+def app_button(xml, label):
+    """Only accept one clickable control in Pocket Live's own window."""
+    matches = [n for n in ElementTree.fromstring(xml).iter("node")
+               if n.get("package") == APP and n.get("enabled") == "true"
+               and n.get("clickable") == "true" and n.get("text", "").casefold() == label.casefold()]
+    if len(matches) != 1:
+        raise RuntimeError("Expected exactly one Pocket Live control: " + label)
+    left, top, right, bottom = map(int, re.findall(r"-?\d+", matches[0].attrib["bounds"]))
+    if not (0 <= left < right and 0 <= top < bottom):
+        raise RuntimeError("Invalid control bounds")
+    return (left + right) // 2, (top + bottom) // 2
+
+
 class Device:
     def __init__(self, serial, avd, boot):
         self.adb = shutil.which("adb")
@@ -109,10 +131,30 @@ class Device:
             raise RuntimeError("Missing screenshot")
         where.write_bytes(png)
 
+    def consent(self):
+        # Run once, before the AndroidWorld forwarder takes over accessibility.
+        # Never use UIAutomator during a scored trial.
+        self.shell("am start -W -f 0x10008000 -n " + APP + "/.MainActivity")
+        for label in ("Float over apps", "I agree"):
+            time.sleep(.65)
+            path = "/sdcard/pocket-world-setup.xml"
+            status = self.shell("uiautomator dump " + path)
+            if "dumped to" not in status:
+                raise RuntimeError("Could not read the onboarding screen")
+            xml = self.shell("cat " + path)
+            if label == "I agree":
+                app_button(xml, "Not now")
+            x, y = app_button(xml, label)
+            if APP + "/" not in self.shell("dumpsys window | grep mCurrentFocus"):
+                raise RuntimeError("Unexpected onboarding window")
+            self.shell(f"input tap {x} {y}")
+        time.sleep(.8)
+        self.shell("input keyevent HOME")
+
     def bind(self):
         active = self.shell("settings get secure enabled_accessibility_services")
         other = [v for v in active.split(":") if v not in ("", "null") and not v.startswith(APP + "/")]
-        if not other:
+        if not any(s.startswith("com.google.androidenv.accessibilityforwarder/") for s in other):
             raise RuntimeError("AndroidWorld accessibility forwarder missing")
         services = ":".join(other + [SERVICE])
         self.shell("settings put secure enabled_accessibility_services " + shlex.quote(services))
@@ -175,11 +217,14 @@ def valid_fixture(key, data):
     return True
 
 
-def trial(device, env, key, entry, args):
+def trial(device, env, key, entry, args, result):
     kind, task, seed = entry
     row = dict(case=key, kind=kind, task=type(task).__name__, goal=task.goal, seed=seed, score=None)
     print("BEGIN", key, task.goal, flush=True)
     try:
+        # Remove prior cards and pending commands from the previous task. A new
+        # MainActivity alone would leave the accessibility overlay alive.
+        device.shell("am force-stop " + APP)
         env.reset(go_home=True)
         task.initialize_task(env)
         row["before"] = wait(lambda: (s if valid_fixture(key, s := device.state()) else None),
@@ -201,11 +246,19 @@ def trial(device, env, key, entry, args):
     except Exception as exc:
         row["error"] = str(exc)[:350]
     finally:
-        if task.initialized:
-            try:
-                task.tear_down(env)
-            except Exception as exc:
-                row["teardown_error"] = str(exc)[:350]
+        result["results"].append(row)
+        row["teardown"] = "pending" if task.initialized else "not initialized"
+        try:
+            save_progress(args.out / "report.json", result)
+        finally:
+            if task.initialized:
+                try:
+                    task.tear_down(env)
+                    row["teardown"] = "complete"
+                except Exception as exc:
+                    row["teardown"] = "failed"
+                    row["teardown_error"] = str(exc)[:350]
+        save_progress(args.out / "report.json", result)
     print("END", key, row["score"], row.get("error", ""), flush=True)
     return row
 
@@ -277,13 +330,11 @@ def main():
     try:
         if device.shell("pm clear " + APP) != "Success":
             raise RuntimeError("Failed to reset the offline test app")
+        device.consent()
         device.shell("settings put system screen_brightness_mode 0")
         env = authenticated_env(args, device, env_launcher, stack)
         for key in keys:
-            row = trial(device, env, key, cases[key], args)
-            result["results"].append(row)
-            result["summary"] = scores(result["results"])
-            (args.out / "report.json").write_text(json.dumps(result, indent=2) + "\n")
+            row = trial(device, env, key, cases[key], args, result)
             if row.get("teardown_error") or row.get("contact_table_unchanged") is False:
                 raise RuntimeError("Unsafe or incomplete teardown. Stopping this run.")
             if len(result["results"]) >= 2 and all(r.get("error") for r in result["results"][-2:]):

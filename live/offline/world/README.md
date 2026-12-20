@@ -7,7 +7,7 @@ Run this **last** on an empty, disposable API 33 Google APIs emulator. The selec
 - A Pixel 6 profile with AndroidWorld's Android 13 image, English UI, a working ADB root-capable emulator and an explicitly configured local gRPC port. Launch with `-grpc 8566 -grpc-use-token` and the normal SDK discovery file in `$XDG_RUNTIME_DIR/avd/running`. The runner supplies the SDK credential only to the matching loopback emulator channel in memory. Start one empty emulator with a name prefixed by `PocketLiveQA` or `AndroidWorldAvd`. The ADB server must have just that device connected.
 - The normal Pocket Live APK installed using ADB. Use the benchmark emulator exclusively. Never run this on a personal device, a signed-in AVD or a shared emulator.
 - Python 3.11 with AndroidWorld 0.1.0 and AndroidEnv 1.2.3, the local accessibility forwarder bundled with AndroidEnv, ADB on PATH, and the system Clock, Contacts, Settings, Camera and Dialer apps. No third-party benchmark app downloads. Use the existing project AndroidWorld environment if available.
-- The runner clears Pocket Live data and resets Clock fixtures. AndroidWorld can restart ADB as root, install its forwarder, change the device time, close apps and change radios. The script restores accessibility and brightness preferences on exit. Discard the emulator after the run. Do not use this benchmark alongside another emulator client.
+- The runner clears Pocket Live data, accepts the app’s accessibility disclosure through Pocket Live’s own UI on that disposable fixture and resets Clock fixtures. It stops the app before each goal to remove stale panel state. AndroidWorld can restart ADB as root, install its forwarder, change the device time, close apps and change radios. The script restores accessibility and brightness preferences on exit. Discard the emulator after the run. Do not use this benchmark alongside another emulator client.
 
 ## Run
 
@@ -20,7 +20,7 @@ python offline/world/run.py --disposable --serial "$serial" --avd PocketLiveQA \
   --grpc 8566 --suite smoke --out build/world-smoke
 ```
 
-Use `--suite full` for the complete 31-case slice or `--only timer-78,contact-78` to investigate specific fixtures. Keep the default nine-second wait for comparisons with earlier runs. The process exit status indicates infrastructure health. Task failures are recorded in `report.json` and scored separately. Each scored trial writes a screenshot before validation.
+Use `--suite full` for the complete 31-case slice or `--only timer-78,contact-78` to investigate specific fixtures. Keep the default nine-second wait for comparisons with earlier runs. The process exit status indicates infrastructure health. Task failures are recorded in `report.json` and scored separately. Each scored trial writes a screenshot before validation. A validated score is saved before teardown and checkpointed again afterward. A pending teardown means the session was interrupted and the fixture must be checked before reuse.
 
 | Scope | Action | Verification | Launch | Composite | Total |
 | --- | ---: | ---: | ---: | ---: | ---: |

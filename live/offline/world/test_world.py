@@ -1,9 +1,36 @@
 """Host-only checks for case selection, scoring and device preconditions."""
+import json
+from pathlib import Path
+import tempfile
 import unittest
 import run
 
 
 class BenchmarkTests(unittest.TestCase):
+    def test_onboarding_requires_one_enabled_app_control(self):
+        item = ('<node package="com.pocketharness.live" enabled="true" clickable="true" '
+                'text="I AGREE" bounds="[10,30][90,80]"/>')
+        self.assertEqual(run.app_button(item, "I agree"), (50, 55))
+        for invalid in (item.replace("com.pocketharness.live", "other.app"),
+                        item.replace('enabled="true"', 'enabled="false"'),
+                        "<hierarchy>" + item + item + "</hierarchy>"):
+            with self.assertRaises(RuntimeError):
+                run.app_button(invalid, "I agree")
+
+    def test_saved_score_survives_incomplete_teardown(self):
+        row = dict(kind="composite", score=.5, teardown="pending")
+        result = {"results": [row]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "report.json"
+            run.save_progress(path, result)
+            saved = json.loads(path.read_text())
+            self.assertEqual(saved["summary"]["composite"]["partial"], 1)
+            self.assertEqual(saved["results"][0]["teardown"], "pending")
+            row["teardown"] = "complete"
+            run.save_progress(path, result)
+            self.assertEqual(json.loads(path.read_text())["results"], [row])
+            self.assertFalse(path.with_suffix(".tmp").exists())
+
     def test_categories(self):
         cases = run.catalog()
         self.assertEqual(len(cases), 31)
