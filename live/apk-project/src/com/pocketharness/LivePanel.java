@@ -16,6 +16,7 @@ import com.pocketharness.live.HarnessService.Node;
 
 /** Lives with the accessibility service, independent of the chat activity. */
 final class LivePanel {
+    private final LivePulse pulse;
     private String imageSource="", imageDigest="";
     private long imageUntil;
     void rememberPictures(ScreenBinding screen){
@@ -363,6 +364,7 @@ final class LivePanel {
         if(!conversation.active() || editing || dictating || interruptOnly || HarnessService.live!=this)return;
         if(!sameConversationWindow() || MicAvailability.busy(service,null)){endTalk();return;}
         ui.removeCallbacks(nextTurn);
+        pulse.mode(LivePulse.Mode.OUTPUT);
         interruptOnly=true;
         try{
             status("Listening for “stop speaking”");
@@ -374,6 +376,7 @@ final class LivePanel {
     private void releaseInterruptMic(){
         if(!interruptOnly)return;
         interruptOnly=false;
+        pulse.mode(LivePulse.Mode.OFF);
         captureLease.cancel();
         if(voiceActivity!=null)voiceActivity.endVoice();
         status("");
@@ -484,10 +487,12 @@ final class LivePanel {
             if (e.getActionMasked()==MotionEvent.ACTION_OUTSIDE && editing) collapse();
             return false;
         });
-        caption=style.label("",13,LiveStyle.MUTED);
+        caption=style.label("",14,LiveStyle.MUTED);
         caption.setPadding(dp(14),dp(7),dp(14),dp(4));
         caption.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         card.addView(caption);
+        pulse=new LivePulse(service);
+        card.addView(pulse,new LinearLayout.LayoutParams(-1,dp(28)));
         message=style.label("",17,Color.WHITE);
         message.setLineSpacing(dp(2),1);
         message.setMaxLines(5);
@@ -536,7 +541,7 @@ final class LivePanel {
         summary.setPadding(dp(6),0,dp(8),0);
         headline=style.label("",16,Color.WHITE);
         headline.setTypeface(style.font(true));
-        detail=style.label("",12,0xffa4dcd4);
+        detail=style.label("",14,LiveStyle.MINT);
         for (TextView t:new TextView[]{headline,detail}) {
             t.setSingleLine(true);
             t.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -614,6 +619,7 @@ final class LivePanel {
         service.registerReceiver(lock,new IntentFilter(Intent.ACTION_SCREEN_OFF));
     }
     private void stopVoice() {
+        pulse.mode(LivePulse.Mode.OFF);
         releaseInterruptMic();
         captureLease.cancel();
         dictating=false;
@@ -690,7 +696,12 @@ final class LivePanel {
     private boolean waitingForAndroid;
     private void layout() {
         invalidateDock();
+        int previousWidth=lp.width;
         lp.width=Math.min(dp(compact && replyView==null?158:440),service.getResources().getDisplayMetrics().widthPixels-dp(28));
+        if(previousWidth==dp(158) && lp.width>previousWidth && card.isAttachedToWindow() && LivePulse.motion(service)){
+            card.setScaleX(.88f);
+            card.animate().scaleX(1f).setDuration(180).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
+        }
         int maxY=service.getResources().getDisplayMetrics().heightPixels-dp(replyView!=null?410:message.getVisibility()==View.VISIBLE?300:170);
         lp.y=editing?dp(10):Math.max(dp(4),Math.min(restingY,maxY));
         if (card.isAttachedToWindow()) wm.updateViewLayout(card,lp);
@@ -721,10 +732,14 @@ final class LivePanel {
     }
     private int idForPoint;
     private void status(String s) {
+        caption.setTextColor(interruptOnly || answering()?LiveStyle.LILAC:
+            dictating?LiveStyle.MINT:s.contains("unavailable")?LiveStyle.CORAL:
+            s.contains("Try again")?LiveStyle.AMBER:LiveStyle.MUTED);
         caption.setText(s);
         caption.setVisibility(s.isEmpty()?View.GONE:View.VISIBLE);
     }
     private void compose(boolean focus,String note) {
+        pulse.mode(LivePulse.Mode.OFF);
         row.removeAllViews();
         message.setVisibility(View.GONE);
         status(note);
@@ -829,7 +844,9 @@ final class LivePanel {
         marker.clear();
         ui.postDelayed(previewLater,180);
     }
+    void voiceLevel(float level){if(dictating)pulse.level(level);}
     void voiceStatus(String s) {
+        if(dictating && turn==null && marked==null)pulse.mode(LivePulse.Mode.INPUT);
         if(turn!=null && dictating){turn.panel.cue("Listening · “"+turn.decision.phrase+"” or “cancel”");return;}
         if (dictating) status(conversation.continuous()?"Listening · Say “stop” to finish":
                 conversation.active()?"Voice "+conversation.turn()+" of 3 · "+s:s);
@@ -952,6 +969,7 @@ final class LivePanel {
         begin(text,spoken);
     }
     private void working(String phase) {
+        pulse.mode(LivePulse.Mode.WORK);
         compact=false;
         headline.setText(goal);
         detail.setText(phase+"…");
@@ -968,6 +986,7 @@ final class LivePanel {
         layout();
     }
     private void result(String text) {
+        pulse.mode(LivePulse.Mode.OFF);
         compact=false;
         row.removeAllViews();
         if (text.length()<=72 && text.indexOf('\n')<0 && service.getResources().getConfiguration().fontScale<=1.15f) {
@@ -1052,6 +1071,7 @@ final class LivePanel {
         appAgent.start(spoken);
     }
     private int reset() {
+        pulse.mode(LivePulse.Mode.OFF);
         if(appAgent!=null){
             questionTurn++;stopLocalSpeech();defocus();fieldText("");buttonState=-1;
             appAgent.cancel();appAgent=null;

@@ -8,7 +8,8 @@ import android.view.Gravity;
 import android.widget.*;
 
 final class LiveStyle {
-    static final int PANEL=0xff191a1b, INK=0xff131415, MUTED=0xffbec0c3;
+    static final int PANEL=0xff1c1a26, INK=0xff181724, MUTED=0xffccc9da;
+    static final int MINT=0xffabf5df, LILAC=0xffc6beff, AMBER=0xffffda99, CORAL=0xffffacaa;
     private final Context context;
     LiveStyle(Context c) { context=c; }
     int dp(int n) { return Math.round(n*context.getResources().getDisplayMetrics().density); }
@@ -18,7 +19,7 @@ final class LiveStyle {
     }
     Drawable accent() {
         GradientDrawable fill=new GradientDrawable(GradientDrawable.Orientation.TL_BR,
-            new int[]{0xffe4fff6,0xff9ae9dd});
+            new int[]{0xffcaffeb,0xff84ffd2});
         fill.setCornerRadius(dp(24));
         return new RippleDrawable(android.content.res.ColorStateList.valueOf(0x33113837),fill,null);
     }
@@ -30,6 +31,17 @@ final class LiveStyle {
         TextView v=new TextView(context);
         v.setText(text); v.setTextSize(size); v.setTextColor(color); v.setTypeface(font(false));
         return v;
+    }
+    TextView topic(String text,int accent){
+        TextView label=label(text,14,MUTED);
+        label.setTypeface(font(true));
+        Drawable mark=context.getDrawable(R.drawable.ic_live).mutate();
+        mark.setTint(accent);
+        mark.setBounds(0,0,dp(24),dp(24));
+        label.setCompoundDrawablesRelative(mark,null,null,null);
+        label.setCompoundDrawablePadding(dp(8));
+        label.setGravity(Gravity.CENTER_VERTICAL);
+        return label;
     }
     TextView action(String text) {
         TextView v=label(text,15,INK);

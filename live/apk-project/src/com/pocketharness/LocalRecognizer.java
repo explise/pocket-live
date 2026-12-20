@@ -126,7 +126,9 @@ final class LocalRecognizer implements RecognitionListener, RecognitionSupportCa
         if(text.isEmpty())listener.silence("I missed that. Try again.");
         else listener.done(text);
     }
-    @Override public void onRmsChanged(float level){}
+    @Override public void onRmsChanged(float level){
+        if(ready && !closed && !finishing)listener.level(Math.max(0,Math.min(1,(level+2)/12)));
+    }
     @Override public void onBeginningOfSpeech(){}
     @Override public void onEndOfSpeech(){}
     @Override public void onBufferReceived(byte[] data){}

@@ -78,6 +78,7 @@ public class GoalActivity extends Activity {
                     else if(valid())interrupt("Voice paused");
                 },350);
             }
+            public void level(float level){if(valid())owner.voiceLevel(level);}
             public void partial(String s){if(valid())owner.transcript(s);}
             public void status(String s){if(valid())owner.voiceStatus(s);}
             public void failed(String s){complete(s);}

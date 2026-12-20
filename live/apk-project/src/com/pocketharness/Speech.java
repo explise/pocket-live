@@ -10,6 +10,7 @@ final class Speech {
         void status(String s);
         void done(String s);
         void failed(String s);
+        default void level(float value){}
         default void silence(String s){failed(s);}
     }
     private final Activity activity;
@@ -82,6 +83,12 @@ final class Speech {
                 if(now>=nextCheck){
                     if(MicAvailability.busy(activity,mic))throw new IllegalStateException();
                     nextCheck=now+1000;
+                }
+                if(activity instanceof GoalActivity){
+                    double power=0;
+                    for(int i=0;i<n;i++)power+=(double)samples[i]*samples[i];
+                    float amplitude=(float)Math.min(1,Math.sqrt(power/n)/3000);
+                    activity.runOnUiThread(()->{if(!ended && !stopping)listener.level(amplitude);});
                 }
                 if(r.accept(samples,n))break;
                 String partial=r.partial();
