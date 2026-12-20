@@ -14,15 +14,23 @@ final class Speech {
     private final Activity activity;
     private final Listener listener;
     private volatile boolean ended,stopping;
+    private volatile SpeechStream active;
     Speech(Activity activity,Listener listener){this.activity=activity;this.listener=listener;}
     void start(){Offline.AUDIO.execute(this::record);}
-    void cancel(){ended=true;}
+    void cancel(){
+        ended=true;
+        SpeechStream stream=active;
+        if(stream!=null)stream.cancelRefinement();
+    }
     void finish(){stopping=true;}
     private void complete(String s){if(!ended)listener.failed(s);}
     private void record(){
         if(ended) return;
         AudioRecord mic=null;
-        try(SpeechStream r=new SpeechStream(Offline.speech(activity.getApplicationContext()))){
+        // Draft review keeps the original local recognizer for addresses and handoff.
+        try(SpeechStream r=new SpeechStream(Offline.speech(activity.getApplicationContext()),
+                activity instanceof DraftActivity?null:activity.getApplicationContext().getAssets())){
+            active=r;
             if(ended || stopping){activity.runOnUiThread(() -> complete("Voice paused"));return;}
             int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
             mic=new AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION,16000,AudioFormat.CHANNEL_IN_MONO,
@@ -54,6 +62,7 @@ final class Speech {
         } catch(Exception|LinkageError error){
             activity.runOnUiThread(() -> complete("Offline voice unavailable · Tap to type"));
         } finally {
+            active=null;
             if(mic!=null) mic.release();
         }
     }

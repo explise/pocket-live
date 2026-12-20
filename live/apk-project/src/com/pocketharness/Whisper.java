@@ -39,6 +39,10 @@ final class Whisper implements AutoCloseable {
         }
     }
     String run(short[] samples) throws Exception{
+        return run(samples,()->false);
+    }
+    String run(short[] samples,java.util.function.BooleanSupplier cancelled) throws Exception{
+        if(cancelled.getAsBoolean())return "";
         ByteArrayOutputStream sentence=new ByteArrayOutputStream();
         try(OnnxTensor input=OnnxTensor.createTensor(env,FloatBuffer.wrap(mel.features(samples)),new long[]{1,80,1200});
             OrtSession.Result h=encoder.run(Collections.singletonMap("input_features",input));
@@ -51,6 +55,7 @@ final class Whisper implements AutoCloseable {
             int token=50362;
             try{
                 for(int i=0;i<Math.min(64,Math.round(samples.length/16000f*9)+8);i++){
+                    if(cancelled.getAsBoolean())return "";
                     long[] ids=i==0?new long[]{50257,50362}:new long[]{token};
                     try(OnnxTensor x=OnnxTensor.createTensor(env,LongBuffer.wrap(ids),new long[]{1,ids.length})){
                         inputs.put("input_ids",x);
