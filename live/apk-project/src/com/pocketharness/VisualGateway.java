@@ -98,7 +98,7 @@ final class VisualGateway {
             JSONArray messages = new JSONArray()
                 .put(new JSONObject().put("role", "system").put("content", system))
                 .put(new JSONObject().put("role", "user").put("content", input.toString()));
-            byte[] data = new JSONObject().put("model", binding.model).put("max_tokens", 600)
+            byte[] data = new JSONObject().put("stream",true).put("model", binding.model).put("max_tokens", 600)
                 .put("thinking", new JSONObject().put("type", "disabled"))
                 .put("messages", messages).toString().getBytes(StandardCharsets.UTF_8);
             HttpsURLConnection conn = (HttpsURLConnection) new URL(binding.endpoint).openConnection();
@@ -113,7 +113,7 @@ final class VisualGateway {
                 conn.setDoOutput(true);
                 conn.setFixedLengthStreamingMode(data.length);
                 conn.setRequestProperty("Content-Type", "application/json");
-                conn.setRequestProperty("User-Agent", "PocketLive/0.78 (Android)");
+                conn.setRequestProperty("User-Agent", "PocketLive/0.80 (Android)");
                 if (!binding.direct) conn.setRequestProperty("x-opencode-session", sessionId);
                 GoCredential.authorize(conn, prefs, binding);
                 check();
@@ -131,13 +131,12 @@ final class VisualGateway {
                 }
                 check();
                 int code = conn.getResponseCode();
-                if (code == 401 || code == 403) throw new SecurityException("Unauthorized");
-                if (code == 429) throw new GoGateway.Busy();
-                if (code != 200) throw new IOException("HTTP " + code);
-                String response = GoGateway.read(conn.getInputStream(), MAX_RESPONSE);
-                if (!GoCredential.current(prefs, binding)) throw new SecurityException("Provider changed");
-                check();
-                return unpack(response);
+                ProviderErrors.check(code,binding.direct);
+                return ProviderStream.read(conn.getInputStream(),524288,()->{
+                    check();
+                    if(!GoCredential.current(prefs,binding) || !Hybrid.visualAllowed(ctx))
+                        throw new SecurityException();
+                });
             } finally {
                 active = null;
                 conn.disconnect();

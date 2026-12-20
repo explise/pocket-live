@@ -66,11 +66,11 @@ final class GoGateway {
     private String complete(String session,String prompt,JSONObject input,Context ctx)throws Exception{
         SharedPreferences prefs=Hybrid.prefs(ctx);
         GoCredential.Binding binding=GoCredential.binding(prefs);
-        if(binding==null || !Hybrid.enabled(ctx))throw new SecurityException();
+        if(binding==null || !Hybrid.enabled(ctx) || (input.has("evidence") && !Hybrid.visualAllowed(ctx)))throw new SecurityException();
         JSONArray messages=new JSONArray()
             .put(new JSONObject().put("role","system").put("content",prompt))
             .put(new JSONObject().put("role","user").put("content",input.toString()));
-        byte[] data=new JSONObject().put("model",binding.model).put("max_tokens",450)
+        byte[] data=new JSONObject().put("stream",true).put("model",binding.model).put("max_tokens",450)
             .put("thinking",new JSONObject().put("type","disabled")).put("messages",messages)
             .toString().getBytes(StandardCharsets.UTF_8);
         HttpsURLConnection conn=(HttpsURLConnection)new URL(binding.endpoint).openConnection();
@@ -85,24 +85,23 @@ final class GoGateway {
             conn.setDoOutput(true);
             conn.setFixedLengthStreamingMode(data.length);
             conn.setRequestProperty("Content-Type","application/json");
-            conn.setRequestProperty("User-Agent","PocketLive/0.78 (Android)");
+            conn.setRequestProperty("User-Agent","PocketLive/0.80 (Android)");
             if(!binding.direct)conn.setRequestProperty("x-opencode-session",session);
             GoCredential.authorize(conn,prefs,binding);
             if(!Hybrid.enabled(ctx))throw new SecurityException();
             check();
             try(OutputStream out=conn.getOutputStream()){
-                if(!GoCredential.current(prefs,binding) || !Hybrid.enabled(ctx))throw new SecurityException();
+                if(!GoCredential.current(prefs,binding) || (input.has("evidence") && !Hybrid.visualAllowed(ctx)))throw new SecurityException();
                 check();out.write(data);
             }
             check();
             int code=conn.getResponseCode();
-            if(code==401 || code==403)throw new SecurityException();
-            if(code==429)throw new Busy();
-            if(code!=200)throw new IOException();
-            String response=read(conn.getInputStream(),65536);
-            if(!GoCredential.current(prefs,binding))throw new SecurityException();
-            check();
-            return unpack(response);
+            ProviderErrors.check(code,binding.direct);
+            return ProviderStream.read(conn.getInputStream(),524288,()->{
+                check();
+                if(!GoCredential.current(prefs,binding) || (input.has("evidence") && !Hybrid.visualAllowed(ctx)))
+                    throw new SecurityException();
+            });
         }finally{active=null;conn.disconnect();}
     }
 }

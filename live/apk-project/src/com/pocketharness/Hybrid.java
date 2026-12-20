@@ -32,7 +32,10 @@ final class Hybrid {
     static void settings(Activity a,TextView button){
         SharedPreferences p=prefs(a);
         final EditText key=new EditText(a);
-        key.setInputType(129);
+        key.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        key.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        key.setSingleLine(true);
+        if(Build.VERSION.SDK_INT>=29)key.setImportantForContentCapture(View.IMPORTANT_FOR_CONTENT_CAPTURE_NO);
         key.setSaveEnabled(false);
         key.setHint("API key");
         if(Build.VERSION.SDK_INT>=26)key.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
@@ -45,10 +48,24 @@ final class Hybrid {
         providers.addView(go);providers.addView(direct);box.addView(providers);box.addView(key);
         CheckBox screen=new CheckBox(a);
         box.addView(screen);
+        Button forget=new Button(a);
+        forget.setText("Remove saved key");
+        box.addView(forget);
+        forget.setOnClickListener(v->{
+            boolean d=direct.isChecked();
+            SharedPreferences.Editor edit=p.edit().remove(GoCredential.slot(d)).remove(visualKey(d))
+                .putLong("provider_revision",GoCredential.nextRevision(p));
+            if(GoCredential.direct(p)==d)edit.putBoolean("hybrid_enabled",false);
+            HarnessService.stopLive();
+            if(!edit.commit()){key.setError("Couldn’t remove saved key");return;}
+            key.setText("");forget.setVisibility(View.GONE);
+            key.setHint(providerName(d)+" API key");screen.setChecked(false);button.setText(label(a));
+        });
         Runnable sync=()->{
             boolean d=direct.isChecked();
             String slot=GoCredential.slot(d);
-            key.setHint(p.contains(slot)?"Saved key · Leave blank to reuse":providerName(d)+" API key");
+            forget.setVisibility(p.contains(slot)?View.VISIBLE:View.GONE);
+            key.setHint(GoCredential.saved(p,slot)?"Saved key · Leave blank to reuse":providerName(d)+" API key");
             screen.setChecked(p.getBoolean(visualKey(d),false));
             screen.setText("Send visible screen text to "+providerName(d)+" when needed");
         };
@@ -58,9 +75,10 @@ final class Hybrid {
         });
         providers.check(GoCredential.direct(p)?direct.getId():go.getId());
         sync.run();
+        ScrollView scroll=new ScrollView(a);scroll.addView(box);
         AlertDialog dialog=new AlertDialog.Builder(a).setTitle("DeepSeek provider")
             .setMessage("Complex requests use the selected provider and its allowance. Each provider keeps its own encrypted key and screen-text choice. Screen questions can include visible labels and text, which may be private. No screenshots are sent.")
-            .setView(box).setNegativeButton("Cancel",null)
+            .setView(scroll).setNegativeButton("Cancel",null)
             .setNeutralButton("Go offline",(d,i)->{
                 turnOff(a,true);button.setText(label(a));
             }).setPositiveButton("Enable",null).create();
@@ -71,8 +89,13 @@ final class Hybrid {
             boolean d=direct.isChecked();
             byte[] bytes=key.getText().toString().trim().getBytes(java.nio.charset.StandardCharsets.UTF_8);
             try{
-                if(bytes.length>0)GoCredential.save(p,bytes,d);
-                if(!p.contains(GoCredential.slot(d))){key.setError("Enter a key first");return;}
+                if(bytes.length>0){
+                    // Invalidate connections using the old slot before replacing its key.
+                    turnOff(a,true);
+                    button.setText(label(a));
+                    GoCredential.save(p,bytes,d);
+                }
+                if(!GoCredential.saved(p,GoCredential.slot(d))){key.setError("Enter a key first");return;}
                 HarnessService.stopLive();
                 boolean saved=p.edit().putBoolean("direct_deepseek",d)
                     .putBoolean(visualKey(d),screen.isChecked())

@@ -53,11 +53,26 @@ final class GoCredential {
     static long revision(SharedPreferences prefs){return prefs.getLong("provider_revision",0L);}
     static long nextRevision(SharedPreferences prefs){return revision(prefs)+1;}
 
+    /** Unbound legacy blobs need explicit re-entry. Never guess which service owns a key. */
+    static boolean saved(SharedPreferences prefs,String target){
+        if(!SLOT.equals(target) && !DIRECT_SLOT.equals(target))return false;
+        try{
+            String value=prefs.getString(target,null);
+            // 12-byte IV, followed by 8–512 bytes of key data plus the GCM tag, in Base64.
+            return value!=null && value.length()>=52 && value.length()<=724 && value.startsWith(V2)
+                && value.charAt(19)=='.' && value.lastIndexOf('.')==19;
+        }catch(ClassCastException invalid){return false;}
+    }
+
+    static void removePlaintext(SharedPreferences prefs){
+        if(prefs.contains("ai_key"))prefs.edit().remove("ai_key").commit();
+    }
+
     /** Returns a binding only when the selected provider is enabled and has a stored key. */
     static Binding binding(SharedPreferences prefs){
         if(!prefs.getBoolean("hybrid_enabled",false))return null;
         boolean d=direct(prefs);
-        if(!prefs.contains(slot(d)))return null;
+        if(!saved(prefs,slot(d)))return null;
         return new Binding(d,revision(prefs));
     }
 
@@ -65,7 +80,7 @@ final class GoCredential {
     static boolean current(SharedPreferences prefs,Binding binding){
         return binding!=null && prefs.getBoolean("hybrid_enabled",false)
             && direct(prefs)==binding.direct && revision(prefs)==binding.consentRevision
-            && prefs.contains(binding.slot) && binding.slot.equals(slot(binding.direct));
+            && saved(prefs,binding.slot) && binding.slot.equals(slot(binding.direct));
     }
 
     private static KeyStore store() throws Exception {
@@ -74,7 +89,7 @@ final class GoCredential {
         return ks;
     }
 
-    private static SecretKey key(KeyStore ks) throws Exception {
+    private static synchronized SecretKey key(KeyStore ks) throws Exception {
         if (!ks.containsAlias(ALIAS)) {
             KeyGenerator gen=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");
             gen.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
@@ -113,7 +128,7 @@ final class GoCredential {
     }
 
     /** Rejects v2 ciphertext sealed for a different provider slot through GCM AAD. */
-    private static byte[] open(SharedPreferences prefs,String target,String blob) throws Exception {
+    private static byte[] open(String target,String blob) throws Exception {
         KeyStore ks=store();
         if(!ks.containsAlias(ALIAS))throw new SecurityException("No credential key");
         SecretKey key=key(ks);
@@ -129,21 +144,7 @@ final class GoCredential {
             c.updateAAD(target.getBytes(StandardCharsets.US_ASCII));
             try{return c.doFinal(seal);}catch(AEADBadTagException wrongSlot){throw new SecurityException("Key slot mismatch");}
         }
-        // Legacy blobs saved before v2 carried no AAD. They are only accepted from
-        // their own slot and are immediately migrated in place; the key is kept.
-        String[] fields=blob.split("\\.",-1);
-        if(fields.length!=2)throw new SecurityException("Key format");
-        byte[] iv=Base64.decode(fields[0],Base64.NO_WRAP);
-        byte[] seal=Base64.decode(fields[1],Base64.NO_WRAP);
-        if(iv.length!=12 || seal.length<17)throw new SecurityException("Key format");
-        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");
-        c.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,iv));
-        byte[] plain=c.doFinal(seal);
-        if(!plausible(plain)){Arrays.fill(plain,(byte)0);throw new SecurityException("Key format");}
-        if(!prefs.edit().putString(target,seal(key,target,plain)).commit()){
-            Arrays.fill(plain,(byte)0);throw new IOException("Could not migrate provider settings");
-        }
-        return plain;
+        throw new SecurityException("Re-enter the key for this provider");
     }
 
     static void authorize(java.net.HttpURLConnection conn,SharedPreferences prefs) throws Exception {
@@ -159,7 +160,7 @@ final class GoCredential {
             || !conn.getURL().toExternalForm().equals(binding.endpoint))
             throw new SecurityException("Provider binding changed");
         String blob=prefs.getString(binding.slot,"");
-        byte[] value=open(prefs,binding.slot,blob);
+        byte[] value=open(binding.slot,blob);
         try{
             if(!plausible(value))throw new SecurityException("Key format");
             conn.setRequestProperty("Authorization","Bearer "+new String(value,StandardCharsets.US_ASCII));

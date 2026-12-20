@@ -218,6 +218,15 @@ public final class VisualCheck {
         try { GoCredential.authorize(cross, prefs, go2); } catch (SecurityException | javax.crypto.AEADBadTagException expected) { crossRejected = true; }
         check(crossRejected && cross.headers.get("Authorization") == null, "cross-provider ciphertext rejected by slot AAD");
 
+        // A provider-unbound key must not be silently relabelled or used.
+        prefs.edit().putString(GoCredential.SLOT,directBlob.substring(3)).commit();
+        check(!GoCredential.saved(prefs,GoCredential.SLOT) && GoCredential.binding(prefs)==null,
+              "legacy credentials require explicit re-entry");
+        check(!GoCredential.current(prefs,go2),"old binding invalid after legacy slot change");
+        prefs.edit().putString("ai_key","synthetic-legacy-fixture").commit();
+        GoCredential.removePlaintext(prefs);
+        check(!prefs.contains("ai_key"),"plaintext key removed");
+
         // Restore go key and check opt-in is per provider and opt-out disables use.
         GoCredential.save(prefs, "go-secret-key-0001".getBytes("US-ASCII"), false);
         prefs.edit().putBoolean(Hybrid.visualKey(false), true).putBoolean(Hybrid.visualKey(true), false)
