@@ -67,6 +67,7 @@ final class AgentStep {
             case "finish":
                 if(m.size()!=2 || goal.media || a==null || a.clickable || a.itemRole.matches("icon|region|search|switch")
                         || risky(a.itemLabel) || !goal.matchesEvidence(a.itemLabel))return null;
+                if(goal.draftResult && screen.uniqueDraftSource(a.itemLabel)!=a)return null;
                 break;
             default:return null;
         }

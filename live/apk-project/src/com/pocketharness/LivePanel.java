@@ -1337,12 +1337,11 @@ final class LivePanel implements AppAgent.ResultOwner {
             failTask("The result changed. Nothing opened.");
             return;
         }
-        String foundId=null;
-        for(ScreenFrame.Item item:settled.frame.items){
-            if(item.label.equals(expected)){foundId=item.id;break;}
-        }
-        ScreenBinding.Anchor anchor=foundId==null?null:settled.binding.anchor(foundId);
-        if(anchor==null || anchor.clickable || AgentStep.risky(expected) || !expected.equals(anchor.itemLabel)){
+        ScreenBinding.Anchor original=reviewBinding.uniqueDraftSource(expected);
+        ScreenBinding.Anchor fresh=settled.binding.uniqueDraftSource(expected);
+        ScreenFrame.Item item=original==null?null:settled.frame.find(original.id);
+        if(item==null || fresh==null || !original.id.equals(fresh.id) || !original.sameGeometry(fresh)
+                || !expected.equals(item.label) || AgentStep.risky(expected)){
             failTask("The result changed. Nothing opened.");
             return;
         }

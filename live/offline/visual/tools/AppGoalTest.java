@@ -160,6 +160,22 @@ public final class AppGoalTest {
         assert !RecentTurns.followUp("Open Camera");
     }
 
+    private static void draftEvidence() throws Exception {
+        AppGoal draft=AppGoal.route("Open Fixture Video to Sky atlas and draft an email about the result",true);
+        assert draft!=null && draft.draftResult && draft.topic.equals("Sky atlas");
+        String finish="{\"tool\":\"finish\",\"id\":\"n1\"}";
+        ScreenBinding.Anchor title=new ScreenBinding.Anchor("n1","Sky atlas","text","",0,0,90,90,"","",0,0,0,0,false,"");
+        ScreenBinding.Anchor copy=new ScreenBinding.Anchor("n2","Sky atlas","text","",0,90,90,180,"","",0,0,0,0,false,"");
+        ScreenBinding one=new ScreenBinding("t","go",1,"fixture / 4","s",1,100,Collections.singletonList(title));
+        ScreenBinding two=new ScreenBinding("t","go",1,"fixture / 4","d",1,100,Arrays.asList(title,copy));
+        assert AgentStep.parse(finish,draft,one,false)!=null;
+        assert AgentStep.parse(finish,draft,two,false)==null : "ambiguous draft label";
+        assert AgentStep.parse(finish.replace("n1","n2"),draft,two,false)==null;
+        AppGoal ordinary=AppGoal.route("Open Fixture Video to Sky atlas",true);
+        assert AgentStep.parse(finish,ordinary,two,false)!=null : "preserve ordinary navigation";
+        assert AgentStep.parse(finish,draft,screen("Sky atlas"),false)==null;
+    }
+
     private static void compoundDraftGoal(){
         String[] valid={
             "Open Fixture Video and find Aurora and draft an email about the result",
@@ -210,6 +226,7 @@ public final class AppGoalTest {
         modelLoop();
         clarification();
         compoundDraftGoal();
+        draftEvidence();
         String emojiTitle="🌊"+String.join("",Collections.nCopies(99,"a"));
         new ScreenFrame.Item("n1",emojiTitle,"button","",0);
         AppGoal goal=AppGoal.parse("Open YouTube and play something");

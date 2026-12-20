@@ -69,6 +69,9 @@ final class AppAgent {
         ui.postDelayed(timeout,90000);
         try{
             if(!current()){finish("Unlock your phone first.");return;}
+            if(goal.draftResult && (provider==null || resultOwner==null)){
+                finish("Connect a provider and enable screen text to draft from a result.");return;
+            }
             if(Hybrid.sensitive(goal.request)){finish("Keep private codes out of app tasks.");return;}
             if(goal.image!=null){
                 pictureDigest=goal.image.expectedDigest;
@@ -412,6 +415,7 @@ final class AppAgent {
                 ScreenFrame.Item item=settled.frame.find(step.id);
                 ScreenBinding.Anchor fresh=settled.binding.anchor(step.id);
                 if(item==null || fresh==null || !item.label.equals(label) || !item.label.equals(anchor.itemLabel) ||
+                        settled.binding.uniqueDraftSource(item.label)!=fresh ||
                         fresh.clickable || AgentStep.risky(item.label) || !goal.matchesEvidence(item.label)){
                     finish("The result changed. Stopped.");return;
                 }

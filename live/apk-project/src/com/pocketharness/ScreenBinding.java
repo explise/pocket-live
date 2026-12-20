@@ -75,6 +75,20 @@ final class ScreenBinding {
         this.anchors = Collections.unmodifiableList(new ArrayList<>(anchors));
     }
 
+    // Review displays only the label. Two visually equivalent labels cannot
+    // identify a single record, even when the planner picked an explicit id.
+    Anchor uniqueDraftSource(String label) {
+        if (label == null || label.trim().isEmpty()) return null;
+        Anchor match = null;
+        for (Anchor a : anchors) {
+            if (!a.itemLabel.trim().equalsIgnoreCase(label.trim())) continue;
+            if (match != null || !a.itemLabel.equals(label) || a.clickable
+                    || a.itemRole.matches("icon|region|search|switch")) return null;
+            match = a;
+        }
+        return match;
+    }
+
     Anchor anchor(String id) {
         if (id == null) return null;
         for (Anchor anchor : anchors) if (anchor.id.equals(id)) return anchor;
