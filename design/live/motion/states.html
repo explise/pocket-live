@@ -1,0 +1,125 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Floating bar · Motion study</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#efeff5;color:#211e30;font:15px system-ui,sans-serif}main{max-width:920px;margin:auto;padding:32px 20px}header,nav{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}h1{font-size:24px;letter-spacing:-.8px;margin:0}small,p{color:#625e74}#view{max-width:630px;margin:auto}svg{display:block;width:100%;height:auto}nav{justify-content:center}button{font:inherit;cursor:pointer;color:inherit;border:0;background:#fff;padding:11px 16px;border-radius:30px}button:hover{background:#dedbe8}button[aria-pressed=true],#play{background:#252233;color:white}p{text-align:center;font-size:13px;margin:18px 0 30px}#list{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;border-top:1px solid #d2cfdf;padding-top:18px}h2{font-size:14px;color:#635e77;margin:0 0 12px 12px}section button{display:block;text-align:left;width:100%;background:transparent;padding:11px 12px;border-radius:13px}section button:before{content:"";display:inline-block;width:8px;height:8px;margin-right:9px;border-radius:50%;background:var(--color);box-shadow:0 0 0 1px #0001}
+@media(max-width:650px){main{padding:20px 12px}#list{grid-template-columns:1fr 1fr;gap:14px 4px}button{padding:10px;font-size:14px}section button{padding:11px 6px}h1{font-size:21px}#view{margin:16px auto}}
+</style><main><header><h1 id="heading"></h1><small id="count"></small></header><div id="view" aria-hidden="true"></div>
+<nav><button id="prev" aria-label="Previous state">←</button><button id="play">Pause</button><button id="next" aria-label="Next state">→</button><button id="tour">Play all</button><button id="mic">Try mic</button></nav>
+<p id="note">Simulated actions. Select a state to keep it on screen.</p><div id="list"></div></main><script>
+const defs=`<defs><linearGradient id="shell" x2="0" y2="1"><stop stop-color="#2e2a3c"/><stop offset="1" stop-color="#171620"/></linearGradient><linearGradient id="button" x2="1" y2="1"><stop stop-color="#e4fff6"/><stop offset="1" stop-color="#9ae9dd"/></linearGradient></defs>`
+const paths=['M40 500C40 373 143 270 270 270H360C280 370 310 610 151 697C85 657 40 584 40 500Z','M210 800C400 710 300 200 550 200H790C600 290 700 800 450 800Z','M960 500C960 627 857 730 730 730H640C720 630 690 390 849 303C915 343 960 416 960 500Z']
+const smooth=x=>(x=Math.max(0,Math.min(1,x)),x*x*(3-2*x))
+const groups=['Input','Work','Conversation','Recovery']
+const states=['Idle','Listening','Hearing speech','Transcribing','Typing','Paused','Thinking','Reading screen','Pointing','Acting','Verifying','Completed','Speaking','Follow-up','Choosing','Confirming','Waiting','Cancelled','Mic unavailable','Screen locked','Screen changed','Offline','Retrying','Failed']
+const labels=['','Listening','','Set an alarm for 7','Set an alarm','Voice paused','Thinking','Reading screen','Tap the marked row','Setting alarm','Checking alarm','Alarm set for 7:00','','AM or PM?','Choose a time','Send this email?','Waiting for you','Cancelled','Microphone off','Unlock to continue','Screen changed','No connection','Trying again','Couldn’t open Mail']
+const {sin,cos,PI}=Math
+const glyph={5:'M-4 -7V7M4 -7V7',8:'M-8 -9L9 -2 2 1 -2 9Z',11:'M-9 0l6 6 12-13',13:'M-5 -4C-5 -11 6 -11 6 -4C6 0 0 0 0 4M0 9v.1',15:'M-8 0L-2 6 9 -6',17:'M-6 -6L6 6M6 -6L-6 6',18:'M-9 -9L9 9M-7 0Q-7 7 0 7H2M0 7V10M-3 -6Q-3 -10 0 -10T3 -6V-2',19:'M-7 -1H7V9H-7ZM-4 -1V-5A4 4 0 0 1 4 -5V-1',20:'M-8 -4V-8H-4M4 -8H8V-4M8 4V8H4M-4 8H-8V4M0 -3V0M0 4v.1',21:'M-10 -4Q0 -12 10 -4M-6 0Q0 -5 6 0M0 6v.1M-9 -9L9 9',22:'M7 -4A8 8 0 1 0 8 2M7 -9V-4H2',23:'M0 -8V2M0 8v.1'}
+const tone=i=>i===23?'#ffacaa':i>=18&&i!==22||i===15?'#ffda99':[5,17].includes(i)?'#d4d1df':[12,13,14,16].includes(i)?'#c6beff':'#abf5df'
+const line=(d,c='white',w=1.8)=>`<path d="${d}" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`
+const dot=(x,y,r,c)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`
+const txt=(x,y,s,size=14,c='white')=>`<text x="${x}" y="${y}" font-size="${size}" font-family="Noto Sans, sans-serif" text-anchor="middle" fill="${c}">${s}</text>`
+const env=t=>Math.max(0,sin(3.2*t)+.2)*(.65+.25*sin(15*t)+.1*cos(24*t))
+function content(i,t,live){
+const c=tone(i),dark='#181724',gain=live||env
+let s='',icon='',ring='',a=labels[i]
+if(i===0)s=line('M-7 -7H7Q10 -7 10 -4V4Q10 7 7 7H-7Q-10 7 -10 4V-4Q-10 -7 -7 -7ZM-6 -3h.1M-2 -3h.1M2 -3h.1M6 -3h.1M-6 0h.1M-2 0h.1M2 0h.1M6 0h.1M-3 3h6')
+else if(i===2||i===12){
+for(let j=-15;j<=15;j++){
+const h=3+(1-(j/16)**2)*(i===2?2+gain(t-j*.021-.32)*(14+12*sin(j*1.17+t*14)**2):4+19*(.5+.5*sin(j*.49-t*6))*(.8+.2*sin(t*5)))
+s+='<rect x="'+(j*4.6-1.35)+'" y="'+(-h/2)+'" width="2.7" height="'+h+'" rx="1.35" fill="'+c+'"/>'
+}}
+else if(i===14){for(let j of [-1,1])s+=`<g transform="translate(${j*39} 0)"><rect x="-35" y="-17" width="70" height="34" rx="17" fill="#474258"/>${txt(0,5,j<0?'7 AM':'7 PM',14)}</g>`}
+else{
+if(i===3||i===4)a=a.slice(0,Math.min(a.length,1+Math.floor(t*10)))+(sin(t*8)>0?'|':'')
+s=txt(0,5,a)
+if(i===7)s+='<rect x="-62" y="'+(12*sin(t*4))+'" width="124" height="1" fill="'+c+'" opacity=".65"/>'
+}
+if(glyph[i]){
+const turn=i===22?t*230:0,dy=i===8?2*sin(t*5):0,dx=i===23?3*sin(t*30)*Math.exp(-5*t):0
+icon=`<g transform="translate(${dx} ${dy}) rotate(${turn}) scale(${i===11?.82+.18*smooth(t*2):1})">${line(glyph[i],dark,2.4)}</g>`
+}else if(i===10)icon=line('M5 5L10 10M6 -2A8 8 0 1 1 -10 -2A8 8 0 1 1 6 -2',dark,2.3)
+else paths.forEach((p,j)=>{
+let wave=sin(t*6-j*1.7),dy=i===9?4*wave:i===6?2*sin(t*4-j*2):i===12?2.7*wave:0
+let k=i===2?1+gain(t-.08*j)*(j===1?.62:.9):i===1?1+.17*sin(t*4):i===12?1+.26*wave:i===6?1+.23*wave:1
+icon+=`<path transform="translate(0 ${dy}) scale(.025 ${.025*k}) translate(-500 -500)" fill="${dark}" d="${p}"/>`
+})
+if([1,2,13,15,16].includes(i))ring=dot(0,0,26+(i===2?3*gain(t):1.7*sin(4*t)),c+'')
+if([6,9,10].includes(i))ring=`<circle r="27" fill="none" stroke="${c}" stroke-width="2" stroke-linecap="round" stroke-dasharray="48 130" transform="rotate(${t*160})"/>`
+return [s,'<g opacity="'+([6,9,10].includes(i)?1:.26)+'">'+ring+'</g>'+dot(0,0,24,c)+icon]
+}
+function bar(i,t,prev=i,live=null){
+const f=prev===i?1:smooth(t/.36),w=158+116*((prev?1:0)*(1-f)+(i?1:0)*f),x=w/2-31
+let a=content(i,t,live),b=f===1?['','']:content(prev,2.4+t)
+const blend=j=>`<g opacity="${1-f}">${b[j]}</g><g opacity="${f}">${a[j]}</g>`
+return `<rect x="${-w/2}" y="-27" width="${w}" height="62" rx="31" fill="#30264a" opacity=".09"/><rect x="${-w/2+.5}" y="-30.5" width="${w-1}" height="61" rx="30.5" fill="url(#shell)" stroke="#544f61"/><g transform="translate(${-x} 0)">${line('M-6 -6L6 6M6 -6L-6 6')}</g>${blend(0)}<g transform="translate(${x} 0)">${blend(1)}</g>`
+}
+const frame=(body,h=420)=>`<svg xmlns="http://www.w3.org/2000/svg" width="800" height="${h*1.25}" viewBox="0 0 640 ${h}">${defs}<rect width="640" height="${h}" fill="#efeff5"/>${body}</svg>`
+const $=id=>document.getElementById(id)
+let id=0,prior=0,time=0,now=performance.now(),tour=true,run=!matchMedia('(prefers-reduced-motion: reduce)').matches
+let stream,ctx,an,buf,energy=0,historyLevels=[]
+function stop(){
+stream?.getTracks().forEach(tr=>tr.stop());ctx?.close();stream=ctx=an=null;energy=0;historyLevels=[]
+$('mic').textContent='Try mic';$('note').textContent='Simulated actions. Select a state to keep it on screen.'
+}
+const buttons=[]
+groups.forEach((group,g)=>{
+let section=document.createElement('section')
+section.innerHTML='<h2>'+group+'</h2>'
+for(let i=g*6;i<g*6+6;i++){
+let button=document.createElement('button')
+button.textContent=states[i];button.style.setProperty('--color',tone(i))
+button.onclick=()=>choose(i);buttons.push(button);section.append(button)
+}
+$('list').append(section)
+})
+function update(){
+buttons.forEach((b,j)=>b.setAttribute('aria-pressed',j===id))
+$('heading').textContent=states[id];$('count').textContent=groups[Math.floor(id/6)]+'  ·  '+(id+1)+' / 24'
+$('play').textContent=run?'Pause':'Resume'
+$('tour').setAttribute('aria-pressed',tour&&run)
+}
+function choose(i,all=false){
+if(ctx)stop()
+prior=id;id=(i+24)%24;time=0;run=true;tour=all;update()
+}
+$('prev').onclick=()=>choose(id-1)
+$('next').onclick=()=>choose(id+1)
+$('tour').onclick=()=>choose(0,true)
+$('play').onclick=()=>{if(ctx)stop();run=!run;update()}
+document.addEventListener('keydown',e=>{if(e.key==='ArrowRight')choose(id+1);if(e.key==='ArrowLeft')choose(id-1)})
+$('mic').onclick=async()=>{
+if(stream){choose(0);return}
+choose(2);$('mic').disabled=true
+try{
+const ac=ctx=new AudioContext();await ac.resume()
+const input=await navigator.mediaDevices.getUserMedia({audio:true})
+if(ac!==ctx){input.getTracks().forEach(t=>t.stop());return}
+stream=input;an=ctx.createAnalyser();an.fftSize=1024;buf=new Float32Array(1024)
+ctx.createMediaStreamSource(input).connect(an)
+$('mic').textContent='Stop mic';$('note').textContent='Live volume only. Audio stays on this device.'
+}catch(e){stop();$('note').textContent='Microphone unavailable. Showing simulated speech.'}
+finally{$('mic').disabled=false}
+}
+addEventListener('pagehide',stop)
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&ctx)stop()})
+function draw(){
+let live=null
+if(an){
+an.getFloatTimeDomainData(buf)
+let power=Math.min(1,Math.max(0,(Math.sqrt(buf.reduce((a,b)=>a+b*b,0)/1024)-.005)*14))
+energy+=(power-energy)*(power>energy?.65:.18)
+historyLevels.unshift([time,energy]);historyLevels.length=Math.min(100,historyLevels.length)
+live=u=>historyLevels.find(([t])=>t<=u+.001)?.[1]||0
+}
+$('view').innerHTML='<svg viewBox="0 0 320 118">'+defs+'<g transform="translate(160 59)">'+bar(id,time,prior,live)+'</g></svg>'
+}
+function tick(n){
+requestAnimationFrame(tick)
+if(n-now<16)return
+let dt=Math.min(.06,(n-now)/1000);now=n
+if(!run)return
+time+=dt
+if(tour&&time>=2.4)choose(id+1,true)
+draw()
+}
+update();draw();requestAnimationFrame(tick)
+</script></html>

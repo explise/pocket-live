@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Translate in chat · Design preview</title>
+<style>
+@font-face{font-family:DM;src:url(../../../live/apk-project/res/font/body.ttf)}
+@font-face{font-family:DM;font-weight:650;src:url(../../../live/apk-project/res/font/strong.ttf)}
+*{box-sizing:border-box}
+body{background:#dcdde4;margin:0;font:16px DM,system-ui;color:#20212b}
+main{display:flex;gap:24px;justify-content:center;padding:24px 12px}
+section{width:390px;max-width:100%;background:linear-gradient(#f8f8fc,#e8e9f1);border-radius:32px;overflow:hidden;display:flex;flex-direction:column;min-height:706px}
+header,footer,.line,button,.actions{display:flex;align-items:center;gap:10px}
+header{padding:18px;background:#fff;gap:13px}
+svg{flex:none}
+.avatar{border-radius:50%;width:42px;height:42px;display:grid;place-items:center;color:#584778;font-weight:650;background:#e5dcfa}
+small{font-size:13px;color:#676879}
+b{font-weight:650}
+.spacer{flex:1}
+.day{text-align:center;margin:19px 0;color:#6b6c79;font-size:13px}
+.bubble{padding:12px 15px;border-radius:21px;max-width:78%;line-height:1.36;background:white;margin:0 17px 10px;align-self:flex-start;border-bottom-left-radius:5px}
+.mine{align-self:flex-end;background:#d7cbff;border-radius:21px 21px 5px 21px}
+.incoming{box-shadow:0 0 0 2px #9784ca}
+time{font-size:12px;color:#666375;float:right;margin:6px 0 0 12px}
+article{margin:16px 12px 12px;background:linear-gradient(145deg,#2a2835,#191920);color:white;border-radius:28px;padding:0 19px 17px;box-shadow:0 10px 25px -10px #27203366}
+.line{height:55px;gap:8px;color:#d5d4e0;font-size:14px;font-weight:650;margin-right:-11px}
+.line img{width:26px}
+h2{font-size:21px;font-weight:650;letter-spacing:-.45px;line-height:1.22;margin:3px 0 14px}
+p{line-height:1.4;margin:0 0 14px;color:#d1d0dd}
+button{font:650 15px DM,system-ui;border:none;min-height:48px;min-width:48px;border-radius:30px;justify-content:center;background:#383742;color:white;padding:0 16px;cursor:pointer}
+button:hover{filter:brightness(1.14)}
+button:focus-visible{outline:3px solid #3282d2}
+.close{padding:0;background:none}
+.choice{border-radius:0;border-top:1px solid #484651;justify-content:space-between;width:100%;padding:0;background:none;font-weight:400;text-align:left}
+.choice:hover{color:#a6f2d9}
+.action{background:#a6f2d9;color:#131722}
+.label{font-size:13px;color:#bdb3f3;margin-bottom:8px;font-weight:650}
+.actions{flex-wrap:wrap}
+footer{padding:10px 13px 14px;gap:8px}
+textarea{font:16px DM,system-ui;background:white;border:none;border-radius:24px;padding:13px 17px;min-height:48px;resize:none;flex:1;min-width:0;color:#20212b}
+.launch{padding:0;background:#24232f}
+.launch img{width:29px}
+aside{text-align:center;color:#514f61;padding:0 16px 26px;font-size:14px}
+@media(max-width:819px){main{padding:0;flex-direction:column;align-items:center}section{border-radius:0;min-height:100svh}section+section{display:none}aside{padding:14px}}
+</style>
+<main></main>
+<aside>Sample chat · Choose an English reply to preview it in Spanish. Drafts stay in this page.</aside>
+<script>
+const replies=[
+  ['Yes, see you there!', '¡Sí, nos vemos allí!'],
+  ['Can we do 7:30 instead?', '¿Podemos quedar a las siete y media mejor?'],
+  ['I’ll be ten minutes late.', 'Voy a llegar diez minutos tarde.']
+]
+const logo='<img src="../identity/float.svg" alt="">'
+const icon=path=>'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="'+path+'"/></svg>'
+const next=icon('M9 6l6 6-6 6')
+function createChat(initial){
+  const phone=document.createElement('section')
+  document.querySelector('main').append(phone)
+  phone.innerHTML=`
+    <header>${icon('M15 5l-7 7 7 7')}<div class="avatar">LM</div>
+    <div><b>Lucía Martín</b><br><small>Online</small></div><div class="spacer"></div>${icon('M3 6h12v12H3zM15 10l6-3v10l-6-3')}</header>
+    <div class="day">Today</div>
+    <div class="bubble mine" lang="es">¿Nos vemos esta tarde?<time>5:02</time></div>
+    <div class="bubble incoming" lang="es">¿Te viene bien a las siete en el café de siempre?<time>5:04</time></div>
+    <div class="spacer"></div><article aria-live="polite"></article>
+    <footer><textarea rows="1" aria-label="Chat draft" placeholder="Message"></textarea>
+    <button class="launch" aria-label="Translate message">${logo}</button></footer>`
+  const overlay=phone.querySelector('article'),draft=phone.querySelector('textarea')
+  const close=()=>{overlay.hidden=true;phone.querySelector('[lang=es].bubble:not(.mine)').classList.remove('incoming')}
+  const show=index=>{
+    overlay.hidden=false
+    phone.querySelector('[lang=es].bubble:not(.mine)').classList.add('incoming')
+    const title=index<0?'Spanish → English':'English → Spanish'
+    overlay.innerHTML=`<div class="line">${logo}${title}<div class="spacer"></div><button class="close" aria-label="Dismiss">${icon('M6 6l12 12M18 6L6 18')}</button></div>`
+    if(index<0){
+      overlay.innerHTML+='<h2>Does seven at our usual café work for you?</h2><div class="label">Suggested replies</div>'+replies.map(([en])=>'<button class="choice">'+en+next+'</button>').join('')
+      overlay.querySelectorAll('.choice').forEach((button,i)=>button.onclick=()=>show(i))
+    }else{
+      const [en,es]=replies[index]
+      overlay.innerHTML+=`<p>${en}</p><h2 lang="es">${es}</h2>
+      <div class="actions"><button class="action">Insert draft</button><button class="back">Other replies</button></div>`
+      overlay.querySelector('.back').onclick=()=>show(-1)
+      overlay.querySelector('.action').onclick=()=>{
+        draft.value+=(draft.value?' ':'')+es
+        draft.rows=3
+        close()
+        draft.focus()
+      }
+    }
+    overlay.querySelector('.close').onclick=close
+  }
+  phone.querySelector('.launch').onclick=()=>show(-1)
+  show(initial)
+}
+createChat(-1)
+createChat(1)
+</script></html>
