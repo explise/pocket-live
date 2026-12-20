@@ -524,7 +524,7 @@ final class LivePanel {
         buttonState=state;
         mic.setVisibility(!ready || editing ? View.VISIBLE:View.GONE);
         mic.setImageResource(dictating?R.drawable.ic_finish_voice:ready?R.drawable.ic_mic:R.drawable.ic_live);
-        field.setHint(dictating?"Speak now…":editing?"Type a command…":"Ask Pocket Live");
+        field.setHint(dictating?"Speak now…":answering()?"Your answer":editing?"Type a command…":"Ask Pocket Live");
         if (ready && send.getVisibility()==View.GONE) {
             send.setScaleX(.8f); send.setScaleY(.8f);
             send.animate().scaleX(1).scaleY(1).setDuration(130).start();
@@ -683,6 +683,10 @@ final class LivePanel {
     }
     private void startEditing() {
         endTalk();
+        if(answering()){
+            questionTurn++;stopVoice();rules.reset();
+            showQuestion(true,"Reply to DeepSeek");return;
+        }
         if(visualSession!=null){visualSession.cancelPendingForInterruption();visualSession.stopSpeech();}
         reset();
         stopVoice();
@@ -691,6 +695,10 @@ final class LivePanel {
     }
     private void collapse() {
         endTalk();
+        if(answering()){
+            questionTurn++;rules.reset();stopVoice();defocus();
+            showQuestion(false,"Reply to DeepSeek");return;
+        }
         reset();
         stopVoice();
         defocus();
@@ -710,13 +718,19 @@ final class LivePanel {
         stopLocalSpeech();
         releaseInterruptMic();
         if(visualSession!=null){visualSession.cancelPendingForInterruption();visualSession.stopSpeech();visualSession.hideForInput();}
-        int token=reset();
+        boolean answer=answering();
+        if(answer){
+            questionTurn++;
+            if(!appAgent.sameSource()){idle("Screen changed. Task stopped.");return;}
+        }
+        int token=answer?rules.reset():reset();
         defocus();
         capturedWindow=window();
-        stageVoice(token);
+        if(!answer)stageVoice(token);
         voicePrefix=field.command();
         dictating=true;
-        compose(false,conversation.active()?"Voice follow-ups · Starting…":"Starting microphone…");
+        if(answer)showQuestion(false,"Starting microphone…");
+        else compose(false,conversation.active()?"Voice follow-ups · Starting…":"Starting microphone…");
         try {
             service.startActivity(microphoneIntent());
             ui.postDelayed(() -> {
@@ -736,6 +750,7 @@ final class LivePanel {
         if(turn!=null){turn.words=s;return;}
         if(marked!=null){ordinalWords=s;return;}
         fieldText(voicePrefix.isEmpty()?s:voicePrefix+" "+s);
+        if(answering())return;
         ui.removeCallbacks(previewLater);
         marker.clear();
         ui.postDelayed(previewLater,180);
@@ -756,6 +771,10 @@ final class LivePanel {
     }
     void voiceDone(String s) {
         endTalk();
+        if(answering()){
+            questionTurn++;rules.reset();stopVoice();fieldText("");
+            showQuestion(false,"Voice paused · Type or try again");return;
+        }
         if(turn!=null){dictating=false;turn.failed();return;}
         if(marked!=null){dictating=false;marked.listening(false);return;}
         reset();
@@ -810,7 +829,8 @@ final class LivePanel {
             idle("Screen changed. Voice paused.");
             return;
         }
-        if(start){
+        if(answering() && field.command().isEmpty()){voiceDone("No answer");return;}
+        if(start && !answering()){
             fieldText("");
             if(!beginTalk(target,true)){idle("Switch to an unlocked app first.");return;}
             compose(false,"Conversation on · Say “stop” to finish");
@@ -826,6 +846,14 @@ final class LivePanel {
         String text=field.command();
         defocus();
         fieldText("");
+        if(answering()){
+            questionTurn++;stopLocalSpeech();rules.reset();stopVoice();
+            if(VisualPlanner.offlineCommand(Hybrid.strip(text))){
+                idle("");visualSession.beginUtterance(text,spoken);return;
+            }
+            appAgent.answer(text,spoken);
+            return;
+        }
         if(!awaiting.isEmpty() && SystemClock.elapsedRealtime()<replyUntil &&
                 !replyWindow.isEmpty() && !LiveRules.cancelled(text)){
             String question=awaiting;
@@ -848,7 +876,7 @@ final class LivePanel {
         compact=false;
         headline.setText(goal);
         detail.setText(phase+"…");
-        if (cancel.getParent()==row) { card.setVisibility(View.VISIBLE); return; }
+        if (summary.getParent()==row && cancel.getParent()==row) { card.setVisibility(View.VISIBLE); return; }
         row.removeAllViews();
         message.setVisibility(View.GONE);
         status("");
@@ -908,14 +936,47 @@ final class LivePanel {
     private static final java.util.concurrent.ExecutorService READS=java.util.concurrent.Executors.newSingleThreadExecutor();
     private GoGateway pendingGateway;
     private AppAgent appAgent;
-    void pursue(AppGoal task){
+    private int questionTurn;
+    private boolean answering(){return appAgent!=null && appAgent.waiting();}
+    void showQuestion(boolean focus,String note){
+        if(!answering())return;
+        compose(focus,note);
+        message.setText(appAgent.question());
+        message.scrollTo(0,0);
+        message.setVisibility(View.VISIBLE);
+        field.setHint(dictating?"Speak now…":"Your answer");
+        row.removeView(stop);
+        row.addView(cancel,0);
+        layout();
+    }
+    void askForDetail(AppAgent owner,boolean spoken){
+        if(owner!=appAgent || !answering())return;
+        int ticket=++questionTurn;
+        stopLocalSpeech();stopVoice();defocus();fieldText("");
+        showQuestion(false,owner.sameSource()?"One question · Reply to DeepSeek":"Task paused");
+        if(!spoken || !owner.sameSource())return;
+        localVoice=new BoardVoice(service,ok->{
+            if(ticket!=questionTurn || owner!=appAgent || !answering())return;
+            stopLocalSpeech();
+            if(!ok || service.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;
+            ui.postDelayed(()->{
+                if(ticket==questionTurn && owner==appAgent && answering() && !editing && !dictating &&
+                    owner.sameSource() && !MicAvailability.busy(service,null))startVoice();
+            },350);
+        });
+        localVoice.say(owner.question(),null);
+    }
+    void pursue(AppGoal task,boolean spoken){
         reset();pending.clear();forgetQuestion();endTalk();stopVoice();defocus();fieldText("");
         goal=task.request;
         appAgent=new AppAgent(service,this,task);
-        appAgent.start();
+        appAgent.start(spoken);
     }
     private int reset() {
-        if(appAgent!=null){appAgent.cancel();appAgent=null;}
+        if(appAgent!=null){
+            questionTurn++;stopLocalSpeech();defocus();fieldText("");buttonState=-1;
+            appAgent.cancel();appAgent=null;
+        }
         YouTubePlayback.cancel();
         if(pendingGateway!=null){pendingGateway.cancel();pendingGateway=null;}
         invalidateDock();pointingAtTarget=false;
@@ -1870,7 +1931,7 @@ final class LivePanel {
             idle("Check the contact name, phone number and email.");return;
         }
         AppGoal taskGoal=AppGoal.route(text,Hybrid.visualAllowed(service));
-        if(taskGoal!=null){pursue(taskGoal);return;}
+        if(taskGoal!=null){pursue(taskGoal,spoken);return;}
         PhoneCommand playback=PhoneCommand.playback(text);
         if(playback!=null){
             int token=reset();

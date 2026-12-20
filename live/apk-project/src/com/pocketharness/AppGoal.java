@@ -8,6 +8,7 @@ final class AppGoal {
     static final String YOUTUBE="com.google.android.youtube";
     final String request, app, topic;
     final boolean media;
+    final Clarifications clarifications=new Clarifications();
     final List<String> history=new ArrayList<>();
     final Set<String> tried=new HashSet<>();
     boolean searched, selected;
@@ -67,7 +68,7 @@ final class AppGoal {
 
     boolean matchesEvidence(String label){
         String title=label.toLowerCase(Locale.ROOT);
-        for(String word:topic.toLowerCase(Locale.ROOT).split("[^\\p{L}\\d]+")){
+        for(String word:(topic+clarifications.terms()).toLowerCase(Locale.ROOT).split("[^\\p{L}\\d]+")){
             if(word.length()>2 && !word.matches("the|for|and|then|open|navigate|show|find|check|page|screen|search|look|see|from|section|with|this|that")
                     && Pattern.compile("(?iu)\\b"+Pattern.quote(word)+"\\b").matcher(title).find())return true;
         }

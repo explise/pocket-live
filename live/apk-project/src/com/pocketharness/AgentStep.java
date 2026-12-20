@@ -42,6 +42,9 @@ final class AgentStep {
         String tool=field(m,"tool"),id=field(m,"id"),text=field(m,"text");
         ScreenBinding.Anchor a=screen.anchor(id);
         switch(tool){
+            case "ask":
+                if(m.size()!=2 || !goal.clarifications.accepts(text))return null;
+                break;
             case "tap":
                 if(m.size()!=2 || !tappable(goal,a))return null;
                 break;
@@ -73,7 +76,7 @@ final class AgentStep {
         if(text.isEmpty() || text.length()>105 || !text.equals(text.trim()) ||
            text.matches("(?s).*[\\p{C}@;<>].*") || text.contains("://"))return false;
         if(goal.media && goal.topic.isEmpty() && text.equals("popular videos"))return true;
-        return goal.request.toLowerCase(Locale.ROOT).contains(text.toLowerCase(Locale.ROOT));
+        return goal.request.toLowerCase(Locale.ROOT).contains(text.toLowerCase(Locale.ROOT)) || goal.clarifications.contains(text);
     }
 
     String key(ScreenBinding screen){

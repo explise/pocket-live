@@ -360,7 +360,7 @@ public class MainActivity extends Activity {
             HarnessService.startLive();
             if(HarnessService.live!=null){
                 input.replace("");response.setText("Following along in "+taskGoal.app);
-                HarnessService.live.pursue(taskGoal);
+                HarnessService.live.pursue(taskGoal,spoken);
             }
             return;
         }

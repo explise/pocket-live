@@ -66,8 +66,37 @@ public final class AppGoalTest {
         for(int i=0;i<10;i++)trace.rejected("retry "+i);
         assert trace.history().size()==6;
     }
+    private static void clarification()throws Exception{
+        AppGoal goal=AppGoal.route("Open Fixture Video and find the forecast",true);
+        ScreenBinding screen=screen("Library");
+        String ask="{\"tool\":\"ask\",\"text\":\"Which forecast should I find?\"}";
+        AgentStep question=AgentStep.parse(ask,goal,screen,false);
+        assert question!=null && question.tool.equals("ask");
+        for(String bad:new String[]{"What is the OTP?","What is your password?","Which one? Are you sure?",
+            "Can I grant permission?","Which one","Send me a PIN?","Which number 5551234567?"})
+            assert AgentStep.parse(ask.replace(question.text,bad),goal,screen,false)==null:bad;
+        for(String bad:new String[]{"cancel","stop","never mind","OTP 765432","123456","   ","my password"})
+            assert !goal.clarifications.answer(question.text,bad):bad;
+        assert goal.clarifications.context().isEmpty();
+        ScreenBinding field=new ScreenBinding("t","go",1,"example / 1","s",1,100,Arrays.asList(
+            new ScreenBinding.Anchor("n1","Search","search","",0,0,90,90,"Search","search",0,0,90,90,false,"")));
+        String query="{\"tool\":\"search\",\"id\":\"n1\",\"text\":\"Aurora\"}";
+        assert AgentStep.parse(query,goal,field,false)==null;
+        assert goal.clarifications.answer(question.text,"Aurora");
+        assert AgentStep.parse(ask,goal,screen,false)==null;
+        assert AgentStep.parse(query,goal,field,false)!=null;
+        assert goal.matchesEvidence("Aurora");
+        assert goal.clarifications.answer("Which city?","Paris");
+        assert goal.clarifications.answer("Which day?","Tomorrow");
+        assert !goal.clarifications.available();
+        assert !goal.clarifications.answer("What time?","noon");
+        assert AppGoal.route(goal.request,true).clarifications.context().isEmpty();
+        assert AgentStep.parse("{\"tool\":\"tap\",\"id\":\"n1\"}",goal,screen("Send"),false)==null;
+        System.out.println("Clarification safety, context, refinement, task isolation and limits passed");
+    }
     public static void main(String[] args)throws Exception{
         modelLoop();
+        clarification();
         String emojiTitle="🌊"+String.join("",Collections.nCopies(99,"a"));
         new ScreenFrame.Item("n1",emojiTitle,"button","",0);
         AppGoal goal=AppGoal.parse("Open YouTube and play something");

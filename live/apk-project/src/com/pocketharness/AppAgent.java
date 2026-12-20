@@ -22,7 +22,11 @@ final class AppAgent {
     private int turns, waits;
     private String prompt,lastPicture="";
     private final AgentTrace trace=new AgentTrace();
-    private boolean entered, wasSilent;
+    private boolean entered, wasSilent, spoken;
+    private String question="", questionWindow="";
+    private long deadline, remaining;
+    private final Runnable timeout=()->finish("I couldn’t verify the result in time.");
+    private final Runnable answerTimeout=()->finish("No answer received. Task stopped.");
     private volatile boolean cancelled;
     private volatile VisualGateway.Transport transport;
 
@@ -50,8 +54,10 @@ final class AppAgent {
             (provider==null || (Hybrid.visualAllowed(service) && GoCredential.current(Hybrid.prefs(service),provider)));
     }
 
-    void start(){
-        ui.postDelayed(()->finish("I couldn’t verify the result in time."),90000);
+    void start(boolean spoken){
+        this.spoken=spoken;
+        deadline=SystemClock.elapsedRealtime()+90000;
+        ui.postDelayed(timeout,90000);
         try{
             if(!current()){finish("Unlock your phone first.");return;}
             if(Hybrid.sensitive(goal.request)){finish("Keep private codes out of app tasks.");return;}
@@ -67,6 +73,43 @@ final class AppAgent {
             }
             observe(400);
         }catch(RuntimeException blocked){finish("Couldn’t open "+goal.app+".");}
+    }
+
+    boolean waiting(){return !cancelled && !question.isEmpty();}
+    String question(){return question;}
+    boolean sameSource(){
+        return current() && questionWindow.equals(ScreenCapture.activeWindow(service))
+            && ScreenCapture.unsafeWindow(service,questionWindow)==null;
+    }
+
+    private void ask(String text,ScreenBinding screen){
+        if(!goal.clarifications.accepts(text) || Hybrid.sensitive(text)){
+            finish("I need more information to continue.");return;
+        }
+        question=text;
+        questionWindow=screen.window;
+        remaining=Math.max(1,deadline-SystemClock.elapsedRealtime());
+        ui.removeCallbacks(timeout);
+        ui.postDelayed(answerTimeout,90000);
+        panel.askForDetail(this,spoken);
+    }
+
+    void answer(String text,boolean byVoice){
+        if(!waiting())return;
+        if(Clarifications.cancel(text)){finish("Task cancelled.");return;}
+        if(!sameSource()){finish("The app or provider changed. Task stopped.");return;}
+        if(Hybrid.sensitive(text) || !goal.clarifications.answer(question,text)){
+            panel.showQuestion(false,"Give a short answer without private details.");return;
+        }
+        question="";questionWindow="";
+        spoken=byVoice;
+        ui.removeCallbacks(answerTimeout);
+        deadline=SystemClock.elapsedRealtime()+remaining;
+        ui.postDelayed(timeout,remaining);
+        trace.clarified();
+        previous="";waits=0;
+        panel.sessionWorking(goal.request,"Checking the screen again");
+        observe(250);
     }
 
     private void observe(long delay){
@@ -140,6 +183,9 @@ final class AppAgent {
         JSONObject input=VisualGateway.input(goal.request,snapshot.frame,null,null,"[]");
         org.json.JSONArray tools=input.getJSONArray("tools");
         tools.put("wait").put("stop");
+        if(goal.clarifications.available())tools.put("ask");
+        if(!goal.clarifications.context().isEmpty())
+            input.put("clarifications",new org.json.JSONArray(goal.clarifications.context()));
         if(screen.scrollUp || screen.scrollDown){
             tools.put("scroll");
             org.json.JSONArray directions=new org.json.JSONArray();
@@ -224,6 +270,7 @@ final class AppAgent {
     private void execute(AgentStep step,ScreenBinding screen){
         if(!current() || !screen.window.equals(ScreenCapture.activeWindow(service)) ||
                 ScreenCapture.unsafeWindow(service,screen.window)!=null){finish("The screen changed. Stopped.");return;}
+        if(step.tool.equals("ask")){ask(step.text,screen);return;}
         if(!trace.reserve(step,screen)){retry("Repeated action blocked. Choose another path.");return;}
         ScreenBinding.Anchor a=screen.anchor(step.id);
         if(step.tool.equals("finish")){
