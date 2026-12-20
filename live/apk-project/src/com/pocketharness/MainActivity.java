@@ -192,9 +192,12 @@ public class MainActivity extends Activity {
             }else cancelVoice();
         });
         foot.addView(hands);root.addView(foot);
-        TextView memory=text("Memory  ·  Saved on this device",14,MINT,true);
+        TextView memory=text("Memory  ·  Encrypted on this device",14,MINT,true);
         memory.setMinHeight(dp(48));memory.setGravity(Gravity.CENTER);
         memory.setOnClickListener(v->MemoryActivity.open(this));root.addView(memory);
+        TextView privacy=text("Privacy & access",14,MINT,true);
+        privacy.setMinHeight(dp(48));privacy.setGravity(Gravity.CENTER);
+        privacy.setOnClickListener(v->privacyControls());root.addView(privacy);
         setContentView(scroll);
         if(state==null)armLaunch(getIntent());
         if(state!=null)input.replace(state.getString("draft",""));
@@ -237,16 +240,73 @@ public class MainActivity extends Activity {
         if(busy)return;
         cancelVoice();
         if(HarnessService.live!=null){HarnessService.stopLive();overlay.setText("Float over apps");return;}
-        if(!HarnessService.isEnabled()){
-            new AlertDialog.Builder(this).setTitle("Control other apps")
-                .setMessage("The floating bar uses Accessibility to read screen labels and tap controls. You can still use commands here without it.")
-                .setPositiveButton("Open settings",(d,i)->{
-                    try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
-                    catch(ActivityNotFoundException e){response.setText("Find Accessibility in Settings.");}
-                }).setNegativeButton("Cancel",null).show();
-            return;
+        if(HarnessService.isEnabled()){openOverlay();return;}
+        requestAccess();
+    }
+    private void openOverlay(){
+        HarnessService.startLive();
+        if(HarnessService.live==null){response.setText("Wait for Accessibility to connect, then try again.");return;}
+        overlay.setText("Close floating bar");
+        moveTaskToBack(true);
+    }
+    private void requestAccess(){
+        cancelVoice();stopMemorySpeech();hideKeyboard();
+        AccessConsent.disclose(this,response,()->{
+            if(HarnessService.isEnabled()){openOverlay();return;}
+            try{startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));}
+            catch(ActivityNotFoundException|SecurityException e){response.setText("Find Accessibility in Settings.");}
+        });
+    }
+    private void privacyControls(){
+        cancelVoice();stopMemorySpeech();hideKeyboard();
+        SharedPreferences prefs=Hybrid.prefs(this);
+        boolean approved=AccessConsent.granted(this);
+        boolean screen=Hybrid.screenOptIn(prefs,true) || Hybrid.screenOptIn(prefs,false);
+        String access=HarnessService.isEnabled()?"On":HarnessService.connected()?"Waiting for consent":"Off";
+        String sharing=Hybrid.visualAllowed(this)?"On for "+Hybrid.providerName(GoCredential.direct(prefs)):
+            screen?"Paused · saved choice":"Off";
+        AlertDialog.Builder box=new AlertDialog.Builder(this).setTitle("Privacy & access");
+        LinearLayout actions=new LinearLayout(this);
+        actions.setOrientation(LinearLayout.VERTICAL);
+        actions.setPadding(dp(22),dp(6),dp(22),dp(8));
+        actions.addView(text("Accessibility  ·  "+access+"\n"+Hybrid.label(this)
+            +"\nScreen text  ·  "+sharing,15,Color.WHITE,true));
+        TextView guide=text("Turning off access stops floating controls and clears automatic screen sharing. "
+            +"Going offline stops AI requests but keeps saved keys.",14,MUTED,false);
+        guide.setPadding(0,dp(10),0,dp(14));actions.addView(guide);
+        ScrollView scroll=new ScrollView(this);
+        scroll.addView(actions);
+        AlertDialog dialog=box.setView(scroll).setNegativeButton("Close",null).create();
+        if(approved || HarnessService.connected()){
+            privacyAction(actions,dialog,"Turn off accessibility",()->{
+                boolean saved=AccessConsent.withdraw(this);
+                response.setText(saved?"Accessibility and screen sharing are off.":"Check Android Accessibility settings. Your choice couldn’t be saved.");
+            });
         }
-        HarnessService.startLive();moveTaskToBack(true);
+        if(!HarnessService.isEnabled())privacyAction(actions,dialog,"Review accessibility access",this::requestAccess);
+        if(screen)privacyAction(actions,dialog,"Stop automatic screen sharing",()->{
+            HarnessService.stopLive();
+            boolean saved=prefs.edit().putBoolean(Hybrid.visualKey(false),false)
+                .putBoolean(Hybrid.visualKey(true),false)
+                .putLong("provider_revision",GoCredential.nextRevision(prefs)).commit();
+            response.setText(saved?"Automatic screen sharing is off for both providers.":"Couldn’t save your screen sharing settings.");
+        });
+        if(Hybrid.enabled(this))privacyAction(actions,dialog,"Go offline",()->{
+            Hybrid.turnOff(this,true);
+            response.setText("Cloud assistance is off.");
+        });
+        privacyAction(actions,dialog,"Provider settings",()->Hybrid.settings(this,ai));
+        dialog.show();
+    }
+    private void privacyAction(LinearLayout parent,AlertDialog dialog,String label,Runnable action){
+        TextView option=text(label,15,MINT,true);
+        option.setMinHeight(dp(48));option.setGravity(Gravity.CENTER_VERTICAL);
+        option.setOnClickListener(v->{
+            dialog.dismiss();action.run();
+            ai.setText(Hybrid.label(this));
+            overlay.setText(HarnessService.live==null?"Float over apps":"Close floating bar");
+        });
+        parent.addView(option,-1,-2);
     }
     private void refresh(){
         boolean empty=input.command().isEmpty();
@@ -270,6 +330,7 @@ public class MainActivity extends Activity {
     private void submit(){submit(false);}
     private void submit(boolean spoken){
         if(busy || speech!=null || !active || input.command().isEmpty())return;
+        BrightnessControl.cancel();
         hideKeyboard();
         clearAnswer();
         MarkorFlow.cancel();
@@ -294,14 +355,17 @@ public class MainActivity extends Activity {
         if(BoardActivity.reviewNotes(this,input.command(),null,spoken)){input.replace("");return;}
         if(MarkorFlow.start(this,input.command())){input.replace("");return;}
         if(BoardActivity.launch(this,input.command(),spoken)){input.replace("");return;}
-        if(Hybrid.explicit(input.command()) || (Hybrid.enabled(this) && Hybrid.complex(input.command()))){
-            askCloud(input.command(),spoken);return;
-        }
         ContactDraft contact=ContactDraft.parse(input.command());
         if(contact!=null){
             if(ContactEditor.open(this,contact)){input.replace("");response.setText("Contact draft requested");}
             else response.setText("No contact editor available.");
             return;
+        }
+        if(ContactDraft.structuredRequest(input.command())){
+            response.setText("Check the contact name, phone number and email.");return;
+        }
+        if(Hybrid.explicit(input.command()) || (Hybrid.enabled(this) && Hybrid.complex(input.command()))){
+            askCloud(input.command(),spoken);return;
         }
         MailDraft draft=MailDraft.parse(input.command());
         if(draft!=null && !draft.name.isEmpty()){DraftActivity.launch(this,input.command());return;}
@@ -428,7 +492,7 @@ public class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("draft",input.command());}
     @Override protected void onPause(){stopMemorySpeech();active=false;generation++;busy=false;cancelVoice();super.onPause();}
     @Override protected void onResume(){
-        super.onResume();active=true;refresh();ai.setText(Hybrid.label(this));
+        super.onResume();DeviceMemory.migrate(this);active=true;refresh();ai.setText(Hybrid.label(this));
         overlay.setText(HarnessService.live==null?"Float over apps":"Close floating bar");
     }
 }

@@ -81,6 +81,8 @@ public final class TestHook extends BroadcastReceiver {
         try {
             switch (action) {
                 case "setup": {
+                    // The isolated emulator harness uses only synthetic screens and a scripted provider.
+                    if (!AccessConsent.accept(app)) throw new IllegalStateException("Test consent setup failed");
                     SharedPreferences prefs = Hybrid.prefs(app);
                     boolean direct = intent.getBooleanExtra("direct", false);
                     GoCredential.save(prefs, "test-go-key-0001".getBytes(StandardCharsets.US_ASCII), false);

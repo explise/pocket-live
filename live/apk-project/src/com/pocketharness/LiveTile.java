@@ -28,7 +28,7 @@ public final class LiveTile extends TileService {
         if (HarnessService.live!=null) HarnessService.stopLive();
         else if (HarnessService.isEnabled()) {
             HarnessService.startLive();
-        } else Toast.makeText(this,"Enable Pocket Live in Accessibility first",Toast.LENGTH_LONG).show();
+        } else Toast.makeText(this,"Open Pocket Live and choose Float over apps first",Toast.LENGTH_LONG).show();
         refresh();
     }
 }

@@ -8,7 +8,7 @@ public class HarnessService extends AccessibilityService {
     static LivePanel live;
     @Override public void onServiceConnected(){ instance=this; }
     @Override public void onAccessibilityEvent(AccessibilityEvent event){
-        if(live==null || event==null || getPackageName().contentEquals(
+        if(live==null || event==null || !isEnabled() || getPackageName().contentEquals(
                 event.getPackageName()==null?"":event.getPackageName()))return;
         int type=event.getEventType();
         if(type==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type==AccessibilityEvent.TYPE_VIEW_SELECTED ||
@@ -19,12 +19,23 @@ public class HarnessService extends AccessibilityService {
             live.onScreenEvent();
         }
     }
-    static HarnessService current(){return instance;}
-    static boolean isEnabled(){ return instance!=null; }
+    static boolean connected(){return instance!=null;}
+    static HarnessService current(){
+        HarnessService service=instance;
+        return service!=null && AccessConsent.granted(service)?service:null;
+    }
+    static boolean isEnabled(){return current()!=null;}
+    static void disableAccess(){
+        MarkorFlow.cancel();
+        stopLive();
+        HarnessService service=instance;
+        if(service!=null)service.disableSelf();
+    }
     static void startLive(){
         stopLive();
-        if(instance==null) return;
-        live=new LivePanel(instance);
+        HarnessService service=current();
+        if(service==null) return;
+        live=new LivePanel(service);
         live.show();
     }
     static void stopLive(){
@@ -41,10 +52,10 @@ public class HarnessService extends AccessibilityService {
     @Override public boolean onUnbind(android.content.Intent i){
         stopLive(); instance=null; return super.onUnbind(i);
     }
-    static boolean globalHome(){return instance!=null && instance.performGlobalAction(GLOBAL_ACTION_HOME);}
-    static boolean globalBack(){return instance!=null && instance.performGlobalAction(GLOBAL_ACTION_BACK);}
+    static boolean globalHome(){return isEnabled() && instance.performGlobalAction(GLOBAL_ACTION_HOME);}
+    static boolean globalBack(){return isEnabled() && instance.performGlobalAction(GLOBAL_ACTION_BACK);}
     static boolean swipe(int x1,int y1,int x2,int y2,long ms){
-        if(instance==null) return false;
+        if(!isEnabled()) return false;
         Path p=new Path();p.moveTo(x1,y1);p.lineTo(x2,y2);
         return instance.dispatchGesture(new GestureDescription.Builder().addStroke(
             new GestureDescription.StrokeDescription(p,0,ms)).build(),null,null);
