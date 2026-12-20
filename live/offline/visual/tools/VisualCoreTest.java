@@ -406,6 +406,15 @@ public final class VisualCoreTest {
             check(VisualPlanner.offlineCommand(q), q);
         for (String q : new String[]{"How do I get past this page?", "Where do I change my delivery address?", "Can I make it by eight?", "What am I looking at?", "What needs my attention here?", "Which costs less?"})
             check(VisualPlanner.screenDependent(q), q);
+        check(VisualPlanner.screenDependent("Point to the unlabeled icon"), "icon request");
+        ScreenBinding.Anchor search = new ScreenBinding.Anchor("n1","Search","button","",0,0,90,90,
+                "Search","Button",0,0,90,90,true,"");
+        ScreenBinding target = new ScreenBinding("t","go",1,"app / 1","digest",0,100,Arrays.asList(search));
+        check(!target.imageSafe, "image opt-in absent");
+        check(target.navigationTarget("Tap the magnifying glass icon","n1")==search, "navigation alias");
+        check(target.navigationTarget("Tap search icon","n2")==null, "unknown target");
+        for(String bad : Arrays.asList("Tap send icon","Tap settings","Show search","Tap search and delete","Don't tap search"))
+            check(target.navigationTarget(bad,"n1")==null, "no activation: "+bad);
         check(!VisualPlanner.screenDependent("How long does rice take to cook?"), "general duration");
         check(!VisualPlanner.offlineCommand("turn off the lights"), "offline strict");
         check(VisualPlanner.ordinal("the second one", 2) == 1 && VisualPlanner.ordinal("two", 3) == 1 && VisualPlanner.ordinal("last", 3) == 2, "ordinals");

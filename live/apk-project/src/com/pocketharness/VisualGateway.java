@@ -77,6 +77,9 @@ final class VisualGateway {
             this.anchors = anchors;
         }
 
+        private boolean includeImage;
+        void allowFirstImage() { includeImage = true; }
+
         private volatile HttpsURLConnection active;
         private volatile boolean cancelled;
 
@@ -95,9 +98,17 @@ final class VisualGateway {
             check();
             if (binding == null) throw new SecurityException("No provider");
             SharedPreferences prefs = Hybrid.prefs(ctx);
+            if (!GoCredential.current(prefs, binding) || !Hybrid.visualAllowed(ctx))
+                throw new SecurityException("Provider changed");
+            String image = !includeImage || input.has("correction") ? null : WindowImage.capture(service, anchors);
+            check();
+            Object content = input.toString();
+            if (image != null) content = new JSONArray()
+                .put(new JSONObject().put("type","text").put("text",input.toString()))
+                .put(new JSONObject().put("type","image_url").put("image_url",new JSONObject().put("url",image)));
             JSONArray messages = new JSONArray()
                 .put(new JSONObject().put("role", "system").put("content", system))
-                .put(new JSONObject().put("role", "user").put("content", input.toString()));
+                .put(new JSONObject().put("role", "user").put("content", content));
             byte[] data = new JSONObject().put("stream",true).put("model", binding.model).put("max_tokens", 600)
                 .put("thinking", new JSONObject().put("type", "disabled"))
                 .put("messages", messages).toString().getBytes(StandardCharsets.UTF_8);
@@ -122,6 +133,8 @@ final class VisualGateway {
                     // TLS setup can outlive both the originating window and the user's consent.
                     ScreenCapture.Recheck fresh = ScreenCapture.recheck(service, source, anchors,
                         android.os.SystemClock.elapsedRealtime());
+                    if (image != null && (fresh.status != ScreenCapture.Status.SAME
+                            || !fresh.binding.imageSafe || !Hybrid.imagesAllowed(ctx))) throw new SourceChanged();
                     if (fresh.status != ScreenCapture.Status.SAME && fresh.status != ScreenCapture.Status.LAYOUT_CHANGED)
                         throw new SourceChanged();
                     if (!GoCredential.current(prefs, binding) || !Hybrid.visualAllowed(ctx))

@@ -28,7 +28,8 @@ final class AccessConsent {
     static boolean withdraw(Context context) {
         SharedPreferences prefs = Hybrid.prefs(context);
         boolean saved = prefs.edit().remove(VERSION)
-            .putBoolean(Hybrid.visualKey(false), false)
+            .putBoolean(Hybrid.imageKey(false),false).putBoolean(Hybrid.imageKey(true),false)
+            .putBoolean(Hybrid.visualKey(false),false)
             .putBoolean(Hybrid.visualKey(true), false)
             .putLong("provider_revision", GoCredential.nextRevision(prefs)).commit();
         HarnessService.disableAccess();
@@ -43,7 +44,7 @@ final class AccessConsent {
             .setTitle("Allow access to other apps?")
             .setMessage("Pocket Live uses Android Accessibility to read the active app, visible text, controls and their positions. This can include private messages.\n\n"
                 + "While the floating bar or a requested task is active, it follows screen changes to mark choices, compare items, tap, scroll and enter text for you.\n\n"
-                + "With screen sharing enabled or when you approve an excerpt, selected text can go to DeepSeek or OpenCode Go. Otherwise screen analysis stays on this device.\n\n"
+                + "With screen sharing enabled, visible text and optionally an image of the active app can go to DeepSeek or OpenCode Go for screen questions. Otherwise screen analysis stays on this device.\n\n"
                 + "You can decline and still use basic commands here. Turn access off anytime under Privacy & access.\n\n" + next)
             .setPositiveButton("I agree", (d, i) -> {
                 if (accept(activity)) proceed.run();

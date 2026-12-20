@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Pocket Live</string>
-    <string name="a11y_desc">Pocket Live reads visible text and controls to highlight, tap, scroll and type for you. Screen text can be shared with your chosen AI provider with permission. Review or turn off access in Pocket Live under Privacy &amp; access.</string>
+    <string name="a11y_desc">Pocket Live reads visible text and controls to highlight, tap, scroll and type for you. Screen text and optional numbered app images can be shared with your chosen AI provider with permission. Review or turn off access in Pocket Live under Privacy &amp; access.</string>
 </resources>

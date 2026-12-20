@@ -894,6 +894,7 @@ final class VisualPlanner {
     static boolean screenDependent(String request) {
         if (request == null || request.trim().isEmpty() || request.length() > 600) return false;
         String text = request.trim();
+        if (text.matches("(?i).*\\b(?:unlabelled|unlabeled|icon|icons|screenshot|screen image|in this picture|on this page|on this screen)\\b.*"))return true;
         if (SCREEN_REQUEST.matcher(text).matches()) {
             // A bare general-knowledge superlative ("Which is the longest river?") is not screen evidence.
             if (text.matches("(?is).*\\b(?:river|mountain|planet|country|city|ocean|animal|building|language|president|person|movie|film|book|song|team|player)\\b.*")

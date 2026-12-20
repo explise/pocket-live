@@ -3,6 +3,7 @@
     android:accessibilityEventTypes="typeAllMask"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagIncludeNotImportantViews|flagRetrieveInteractiveWindows|flagReportViewIds"
+    android:canTakeScreenshot="true"
     android:canPerformGestures="true"
     android:canRetrieveWindowContent="true"
     android:description="@string/a11y_desc" />

@@ -47,9 +47,16 @@ final class ScreenBinding {
     final String turnId, provider, window, digest;
     final long consentRevision, capturedAt, expiresAt;
     final List<Anchor> anchors;
+    final boolean imageSafe;
 
     ScreenBinding(String turnId, String provider, long consentRevision, String window, String digest,
                   long capturedAt, long expiresAt, List<Anchor> anchors) {
+        this(turnId, provider, consentRevision, window, digest, capturedAt, expiresAt, anchors, false);
+    }
+
+    ScreenBinding(String turnId, String provider, long consentRevision, String window, String digest,
+                  long capturedAt, long expiresAt, List<Anchor> anchors, boolean imageSafe) {
+        this.imageSafe = imageSafe;
         if (anchors == null || anchors.size() > ScreenFrame.MAX_ITEMS) throw new IllegalArgumentException("anchors");
         this.turnId = turnId;
         this.provider = provider;
@@ -65,6 +72,24 @@ final class ScreenBinding {
         if (id == null) return null;
         for (Anchor anchor : anchors) if (anchor.id.equals(id)) return anchor;
         return null;
+    }
+
+    // A visual arrow can select a control, but only the user's own explicit
+    // navigation command determines whether it can be activated.
+    Anchor navigationTarget(String request, String id) {
+        Anchor selected = anchor(id);
+        if (selected == null || !selected.clickable || request == null) return null;
+        java.util.regex.Matcher command = java.util.regex.Pattern.compile(
+            "(?i)^(?:please )?(?:tap|press|click|open) (?:on )?(?:the )?(search|settings|home|menu|back|filters?|library|inbox|history|downloads|profile|explore|more options|magnifying glass|gear|three dots)(?: icon| button| tab)?(?: on this screen)?[.!]?$"
+        ).matcher(request.trim());
+        if (!command.matches()) return null;
+        String label = command.group(1).toLowerCase(java.util.Locale.ROOT);
+        if (label.equals("magnifying glass")) label = "search";
+        if (label.equals("gear")) label = "settings";
+        if (label.equals("three dots")) label = "more options";
+        if (!label.equalsIgnoreCase(selected.targetLabel) || !label.equalsIgnoreCase(selected.itemLabel)) return null;
+        for (Anchor a : anchors) if (a != selected && a.clickable && label.equalsIgnoreCase(a.targetLabel)) return null;
+        return selected;
     }
 
     boolean expired(long now) { return now >= expiresAt; }

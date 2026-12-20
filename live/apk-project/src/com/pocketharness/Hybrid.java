@@ -13,6 +13,12 @@ final class Hybrid {
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("MainActivity",0);}
     static boolean enabled(Context c){return GoCredential.binding(prefs(c))!=null;}
     static String visualKey(boolean direct){return "visual_context_"+(direct?"direct":"go");}
+    static String imageKey(boolean direct){return "visual_image_"+(direct?"direct":"go");}
+    static boolean imagesAllowed(Context c){
+        GoCredential.Binding b=GoCredential.binding(prefs(c));
+        return Build.VERSION.SDK_INT>=34 && b!=null && AccessConsent.granted(c) &&
+            screenOptIn(prefs(c),b.direct) && prefs(c).getBoolean(imageKey(b.direct),false);
+    }
     static boolean visualAllowed(Context c){
         GoCredential.Binding binding=GoCredential.binding(prefs(c));
         return binding!=null && prefs(c).getBoolean(visualKey(binding.direct),false);
@@ -48,12 +54,19 @@ final class Hybrid {
         providers.addView(go);providers.addView(direct);box.addView(providers);box.addView(key);
         CheckBox screen=new CheckBox(a);
         box.addView(screen);
+        CheckBox image=new CheckBox(a);
+        image.setVisibility(Build.VERSION.SDK_INT>=34?View.VISIBLE:View.GONE);
+        box.addView(image);
+        screen.setOnCheckedChangeListener((view,checked)->{
+            image.setEnabled(checked);
+            if(!checked)image.setChecked(false);
+        });
         Button forget=new Button(a);
         forget.setText("Remove saved key");
         box.addView(forget);
         forget.setOnClickListener(v->{
             boolean d=direct.isChecked();
-            SharedPreferences.Editor edit=p.edit().remove(GoCredential.slot(d)).remove(visualKey(d))
+            SharedPreferences.Editor edit=p.edit().remove(GoCredential.slot(d)).remove(visualKey(d)).remove(imageKey(d))
                 .putLong("provider_revision",GoCredential.nextRevision(p));
             if(GoCredential.direct(p)==d)edit.putBoolean("hybrid_enabled",false);
             HarnessService.stopLive();
@@ -67,6 +80,9 @@ final class Hybrid {
             forget.setVisibility(p.contains(slot)?View.VISIBLE:View.GONE);
             key.setHint(GoCredential.saved(p,slot)?"Saved key · Leave blank to reuse":providerName(d)+" API key");
             screen.setChecked(p.getBoolean(visualKey(d),false));
+            image.setEnabled(screen.isChecked());
+            image.setChecked(screen.isChecked() && p.getBoolean(imageKey(d),false));
+            image.setText("Include a numbered image of the active app for screen questions. Images can reveal private content.");
             screen.setText("Send visible screen text to "+providerName(d)+" when needed");
         };
         providers.setOnCheckedChangeListener((group,id)->{
@@ -77,7 +93,7 @@ final class Hybrid {
         sync.run();
         ScrollView scroll=new ScrollView(a);scroll.addView(box);
         AlertDialog dialog=new AlertDialog.Builder(a).setTitle("DeepSeek provider")
-            .setMessage("Complex requests use the selected provider and its allowance. Each provider keeps its own encrypted key and screen-text choice. Screen questions can include visible labels and text, which may be private. No screenshots are sent.")
+            .setMessage("Complex requests use the selected provider and its allowance. Each provider keeps its own encrypted key and screen-text choice. For screen questions, choose whether to share text and optionally a picture with this provider. Keep both off on private screens.")
             .setView(scroll).setNegativeButton("Cancel",null)
             .setNeutralButton("Go offline",(d,i)->{
                 turnOff(a,true);button.setText(label(a));
@@ -99,6 +115,7 @@ final class Hybrid {
                 HarnessService.stopLive();
                 boolean saved=p.edit().putBoolean("direct_deepseek",d)
                     .putBoolean(visualKey(d),screen.isChecked())
+                    .putBoolean(imageKey(d),Build.VERSION.SDK_INT>=34 && screen.isChecked() && image.isChecked())
                     .putBoolean("hybrid_enabled",true)
                     .putLong("provider_revision",GoCredential.nextRevision(p)).commit();
                 if(!saved){key.setError("Couldn’t save provider settings");return;}

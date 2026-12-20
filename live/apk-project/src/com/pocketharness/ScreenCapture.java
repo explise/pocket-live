@@ -165,6 +165,8 @@ final class ScreenCapture {
             if (root == null) return fail("window_changed");
             DisplayMetrics metrics = service.getResources().getDisplayMetrics();
             Collector collector = new Collector(pkg, metrics.widthPixels, metrics.heightPixels);
+            collector.images = Hybrid.imagesAllowed(service)
+                && !pkg.toLowerCase(Locale.ROOT).matches(".*(bank|wallet|password|authenticator|keychain|payment).*");
             collector.walk(root, 0, null, 0);
             if (collector.unsafe != null) return fail(collector.unsafe);
             if (collector.passwordSeen) return fail("password_field");
@@ -253,7 +255,9 @@ final class ScreenCapture {
         private final int width, height;
         private final List<Frag> fragments = new ArrayList<>();
         int visited, editableCount;
-        boolean passwordSeen, loginSeen;
+        boolean passwordSeen, loginSeen, images, imageBlocked;
+        final List<Group> icons = new ArrayList<>();
+        Rect viewport;
         String unsafe;
         private int collections = 1, clicks = 1;
 
@@ -288,10 +292,10 @@ final class ScreenCapture {
         }
 
         void walk(AccessibilityNodeInfo n, int depth, ClickTarget inherited, int collection) {
-            if (n == null || unsafe != null || depth > 30 || ++visited > 500) return;
-            if (!pkg.equals(String.valueOf(n.getPackageName()))) return;
+            if (n == null || unsafe != null || depth > 30 || ++visited > 500) { imageBlocked = true; return; }
+            if (!pkg.equals(String.valueOf(n.getPackageName()))) { imageBlocked = true; return; }
             if (n.isPassword()) { passwordSeen = true; return; }
-            if (n.isEditable()) { editableCount++; return; }
+            if (n.isEditable()) { editableCount++; if (n.getText() != null && n.getText().length() > 0) imageBlocked = true; return; }
             if (!n.isVisibleToUser()) return;
 
             Rect raw = new Rect();
@@ -300,6 +304,13 @@ final class ScreenCapture {
                 && raw.left < width && raw.top < height;
             Rect bounds = onScreen ? clamp(raw) : null;
 
+            if (images && !imageBlocked) {
+                if (depth == 0) viewport = bounds;
+                String all = String.valueOf(n.getText()) + " " + n.getContentDescription();
+                imageBlocked = all.length() > 4096 || IDENTIFIER.matcher(all).find()
+                    || CREDENTIAL.matcher(all).find() || PAYMENT.matcher(all).find()
+                    || OTP_VALUE.matcher(all).find() || LOGIN.matcher(all).find();
+            }
             String own = clean(n.getText() != null && n.getText().length() > 0 ? n.getText() : n.getContentDescription(), 160);
             if (!own.isEmpty()) {
                 if (CREDENTIAL.matcher(own).find()) { unsafe = "credentials"; return; }
@@ -329,15 +340,20 @@ final class ScreenCapture {
             }
 
             int count = n.getChildCount();
+            if (images && count == 0 && bounds != null && own.isEmpty()
+                    && (n.isClickable() || cls.contains("Image") || cls.contains("Icon"))
+                    && bounds.width() < width * .8 && bounds.height() < height * .8)
+                icons.add(new Group("Unlabeled icon", "icon", bounds, false, null));
             for (int i = 0; i < count && unsafe == null && visited <= 500; i++) {
                 AccessibilityNodeInfo child = n.getChild(i);
-                if (child == null) continue;
+                if (child == null) { imageBlocked = true; continue; }
                 try { walk(child, depth + 1, click, col); }
                 finally { child.recycle(); }
             }
         }
 
         private boolean rowAligned(Frag cluster, Frag next) {
+            if (images && cluster.click != next.click) return false;
             int overlap = Math.min(cluster.bounds.bottom, next.bounds.bottom)
                 - Math.max(cluster.bounds.top, next.bounds.top);
             int minHeight = Math.min(cluster.bounds.height(), next.bounds.height());
@@ -407,6 +423,18 @@ final class ScreenCapture {
                 Group g = combine(cluster, false);
                 if (g != null) groups.add(g);
             }
+            boolean imageSafe = images && !imageBlocked && !loginSeen && !passwordSeen;
+            if (imageSafe) {
+                groups.addAll(icons);
+                // A canvas may have no accessible children. These regions are for drawing only.
+                if (groups.isEmpty() && viewport != null && viewport.width() >= 120 && viewport.height() >= 160) {
+                    for (int y = 0; y < 4; y++) for (int x = 0; x < 3; x++) {
+                        Rect box = new Rect(viewport.left + viewport.width()*x/3, viewport.top + viewport.height()*y/4,
+                            viewport.left + viewport.width()*(x+1)/3, viewport.top + viewport.height()*(y+1)/4);
+                        groups.add(new Group("Image region " + (groups.size()+1), "region", box, false, null));
+                    }
+                }
+            }
             groups.sort((a, b) -> a.rect.top != b.rect.top ? Integer.compare(a.rect.top, b.rect.top)
                 : Integer.compare(a.rect.left, b.rect.left));
             if (groups.isEmpty()) return fail("empty_screen");
@@ -435,7 +463,7 @@ final class ScreenCapture {
             try {
                 ScreenFrame frame = new ScreenFrame(turnId, provider, consentRevision, window, items, now);
                 ScreenBinding binding = new ScreenBinding(turnId, provider, consentRevision, window, frame.digest,
-                    now, now + ScreenBinding.TTL_MS, anchors);
+                    now, now + ScreenBinding.TTL_MS, anchors, imageSafe);
                 return new Capture(frame, binding, null);
             } catch (IllegalArgumentException invalid) {
                 return fail("bounded");

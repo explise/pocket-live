@@ -233,7 +233,7 @@ final class VisualSession {
         String request = Hybrid.strip(raw == null ? "" : raw);
         if (request.isEmpty() || !Hybrid.enabled(service) || !VisualPlanner.screenDependent(request)) return false;
         if (request.toLowerCase(Locale.ROOT).startsWith("preview ")) return false;
-        if (literalLocal(request)) return false;
+        if (literalLocal(request) && !request.matches("(?i).*\\b(?:icons?|unlabeled|unlabelled|screenshot)\\b.*")) return false;
         route(request, spoken);
         return true;
     }
@@ -381,6 +381,8 @@ final class VisualSession {
             return;
         }
         final VisualGateway.Transport transport = injectedTransport != null ? injectedTransport : new VisualGateway.HttpTransport(service, requestFrame, screenBinding);
+        if (round == 1 && transport instanceof VisualGateway.HttpTransport && screenBinding.imageSafe)
+            ((VisualGateway.HttpTransport)transport).allowFirstImage();
         activeTransport = transport;
         final Runnable timeout = () -> {
             if (closed || gen != generation || !requestPending || rounds != round) return;
@@ -875,6 +877,14 @@ final class VisualSession {
             || service.getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()) {
             fail("The screen changed. Ask again.");
             return;
+        }
+        if (rounds == 1 && !relayoutUsed && plan.arrow() != null && plan.parts.size() == 1) {
+            ScreenBinding.Anchor target = screenBinding.navigationTarget(turnRequest, plan.arrow().id);
+            if (target != null) {
+                boolean clicked = panel.activateNavigation(originWindow, target);
+                abort(clicked ? "Tapped " + target.targetLabel : "Control changed. Ask again.");
+                return;
+            }
         }
         final ScreenBinding verifiedBinding = screenBinding;
         pendingPlan = plan;

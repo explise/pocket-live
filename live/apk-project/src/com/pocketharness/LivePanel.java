@@ -948,6 +948,26 @@ final class LivePanel {
     }
     int sessionPrepare(boolean spoken){ int token=reset(); pending.clear(); forgetQuestion(); if(!spoken)endTalk(); stopVoice(); defocus(); fieldText(""); return token; }
     void sessionWorking(String title,String phase){ goal=title; working(phase); }
+    boolean activateNavigation(String expected, ScreenBinding.Anchor anchor){
+        if(!expected.equals(window()) || LiveRules.manual(anchor.targetLabel))return false;
+        AccessibilityNodeInfo root=ScreenCapture.rootFor(service,expected);
+        if(root==null)return false;
+        try{
+            AccessibleScreen snapshot=new AccessibleScreen(expected);
+            snapshot.read(root,0);
+            if(!snapshot.complete())return false;
+            Node match=null;
+            for(Node node:snapshot.buttons){
+                if(!node.label.equalsIgnoreCase(anchor.targetLabel))continue;
+                if(match!=null || node.checkable || node.switchControl || node.nestedAction ||
+                    !node.clickable || node.x1!=anchor.tx1 || node.y1!=anchor.ty1 ||
+                    node.x2!=anchor.tx2 || node.y2!=anchor.ty2)return false;
+                match=node;
+            }
+            return match!=null && ScreenCapture.unsafeWindow(service,expected)==null && clickInWindow(expected,match);
+        }catch(RuntimeException unavailable){return false;}
+        finally{root.recycle();}
+    }
     void sessionIdle(String text){ idle(text); }
     void sessionPresent(LiveReply reply){ present(reply); }
     void sessionCompact(String note){ compose(false,note==null?"":note); }

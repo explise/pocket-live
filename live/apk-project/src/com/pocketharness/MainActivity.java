@@ -270,7 +270,7 @@ public class MainActivity extends Activity {
         actions.setOrientation(LinearLayout.VERTICAL);
         actions.setPadding(dp(22),dp(6),dp(22),dp(8));
         actions.addView(text("Accessibility  ·  "+access+"\n"+Hybrid.label(this)
-            +"\nScreen text  ·  "+sharing,15,Color.WHITE,true));
+            +"\nScreen text  ·  "+sharing+"\nApp images  ·  "+(Hybrid.imagesAllowed(this)?"On":"Off"),15,Color.WHITE,true));
         TextView guide=text("Turning off access stops floating controls and clears automatic screen sharing. "
             +"Going offline stops AI requests but keeps saved keys.",14,MUTED,false);
         guide.setPadding(0,dp(10),0,dp(14));actions.addView(guide);
@@ -286,7 +286,8 @@ public class MainActivity extends Activity {
         if(!HarnessService.isEnabled())privacyAction(actions,dialog,"Review accessibility access",this::requestAccess);
         if(screen)privacyAction(actions,dialog,"Stop automatic screen sharing",()->{
             HarnessService.stopLive();
-            boolean saved=prefs.edit().putBoolean(Hybrid.visualKey(false),false)
+            boolean saved=prefs.edit().putBoolean(Hybrid.imageKey(false),false).putBoolean(Hybrid.imageKey(true),false)
+            .putBoolean(Hybrid.visualKey(false),false)
                 .putBoolean(Hybrid.visualKey(true),false)
                 .putLong("provider_revision",GoCredential.nextRevision(prefs)).commit();
             response.setText(saved?"Automatic screen sharing is off for both providers.":"Couldn’t save your screen sharing settings.");
