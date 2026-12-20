@@ -1,0 +1,16 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.pocket.demomail">
+ <application android:label="Demo Mail" android:allowBackup="false" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+  <activity android:name=".Compose" android:exported="true">
+   <intent-filter>
+    <action android:name="android.intent.action.MAIN"/>
+    <category android:name="android.intent.category.LAUNCHER"/>
+    <category android:name="android.intent.category.APP_EMAIL"/>
+   </intent-filter>
+   <intent-filter>
+    <action android:name="android.intent.action.SENDTO"/>
+    <category android:name="android.intent.category.DEFAULT"/>
+    <data android:scheme="mailto"/>
+   </intent-filter>
+  </activity>
+ </application>
+</manifest>
