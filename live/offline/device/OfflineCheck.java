@@ -283,6 +283,126 @@ public class OfflineCheck extends Instrumentation {
             runOnMainSync(a::finish);waitForIdleSync();checks.putBoolean("queue_"+scenario,true);
         }
     }
+    // Run with BOARD_SPEECH=1 for real Whisper prefixes. A standard build must
+    // still decode the same in-memory audio without requiring Whisper assets.
+    private void streamSpeech(Context ctx,Bundle checks)throws Exception{
+        if(!Build.HARDWARE.matches("ranchu|goldfish"))throw new IllegalStateException("Emulator only");
+        String original="where would a nice filter go";
+        String refined="where would a noise filter go";
+        require(refined.equals(StreamingWhisper.select(original,"Where would a noise filter go?")),"question refinement");
+        for(String[] pair:new String[][]{
+                {"go offline","go online"},{"stop sharing","start sharing"},
+                {"draft an email from note two","draft an email from note three"},
+                {"sam at example dot test","pam at example dot test"},
+                {"open draft in demo mail","open draft in gmail"},
+                {"which price is lower","which price is higher"},
+                {"what time is the meeting","what time is the payment"},
+                {"where is my password stored","where is my email stored"},
+                {"how does this thing work","how does this thing stop"},
+                {"what are my next steps","what are my next steps now"},
+                {"which one is better","which two is better"},
+                {"what time is it now","what time is it 9"},
+                {"what should i not do","what should i now do"},
+                {"","open mail"}})
+            require(pair[0].equals(StreamingWhisper.select(pair[0],pair[1])),"unsafe refinement: "+pair[0]);
+        checks.putBoolean("selectionGuards",true);
+        boolean packaged=java.util.Arrays.asList(ctx.getAssets().list("")).contains("encoder.onnx");
+        checks.putBoolean("whisperPackaged",packaged);
+        java.util.ArrayList<byte[]> clips=new java.util.ArrayList<>();
+        try(java.io.DataInputStream in=new java.io.DataInputStream(ctx.getAssets().open("check.pcm"))){
+            byte[] bytes=new byte[in.available()];in.readFully(bytes);clips.add(bytes);
+        }
+        if(java.util.Arrays.asList(getContext().getAssets().list("")).contains("speech74.dat")){
+            try(java.io.DataInputStream in=new java.io.DataInputStream(getContext().getAssets().open("speech74.dat"))){
+                for(int i=0;i<5 && in.available()>0;i++){
+                    byte[] group=new byte[in.readInt()];in.readFully(group);
+                    byte[] goal=new byte[in.readInt()];in.readFully(goal);
+                    byte[] clip=new byte[in.readInt()];in.readFully(clip);
+                    if(i==0 || i==4)clips.add(clip);
+                }
+            }
+        }
+        org.vosk.Model vosk=Offline.speech(ctx);
+        int previews=0,passes=0,timeouts=0,partials=0;
+        for(byte[] clip:clips){
+            short[] pcm=new short[clip.length/2];
+            java.nio.ByteBuffer.wrap(clip).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm);
+            try(SpeechStream stream=new SpeechStream(vosk,ctx.getAssets())){
+                require((stream.whisper!=null)==packaged,"wrong engine");
+                for(int pos=0;pos<pcm.length;pos+=1600){
+                    int end=Math.min(pos+1600,pcm.length);
+                    if(stream.accept(java.util.Arrays.copyOfRange(pcm,pos,end),end-pos))break;
+                    if(!stream.partial().isEmpty())partials++;
+                }
+                if(packaged){
+                    // Instrumentation alone waits for a real prefix result, even on slow emulators.
+                    long limit=SystemClock.elapsedRealtime()+15000;
+                    while(stream.whisper.completed==0 && SystemClock.elapsedRealtime()<limit){
+                        stream.partial();
+                        SystemClock.sleep(25);
+                    }
+                    require(stream.whisper.completed>0,"missing prefix");
+                    previews+=stream.whisper.completed;
+                }
+                String text=stream.finish();
+                require(!text.isEmpty(),"missing final transcript");
+                if(clip==clips.get(0))require(text.contains("clock"),"open clock control");
+                if(packaged){
+                    passes+=stream.whisper.submitted;
+                    timeouts+=stream.whisper.timeouts;
+                }
+            }
+        }
+        if(packaged){
+            try(StreamingWhisper stream=StreamingWhisper.optional(ctx.getAssets())){
+                require(stream!=null,"model unavailable");
+                short[] test=new short[16000];java.util.Arrays.fill(test,(short)500);
+                stream.advance(test,test.length,test.length);
+                require(stream.submitted==1,"prefix scheduling");
+                stream.close();
+                require(original.equals(stream.finish(test,test.length,original)) && original.equals(stream.partial(original)),"cancelled result");
+                checks.putBoolean("cancelledPrefix",true);
+            }
+        }
+        checks.putInt("clips",clips.size());checks.putInt("partials",partials);
+        checks.putInt("prefixResults",previews);checks.putInt("passes",passes);
+        checks.putInt("timeouts",timeouts);
+    }
+    // Decode the same full clips with each local engine, without BoardSpeech routing.
+    private void compareSpeech(Context ctx,Bundle checks)throws Exception{
+        if(!Build.HARDWARE.matches("ranchu|goldfish"))throw new IllegalStateException("Emulator only");
+        org.vosk.Model model=Offline.speech(ctx);
+        try(Whisper whisper=new Whisper(ctx.getAssets());
+            java.io.DataInputStream in=new java.io.DataInputStream(getContext().getAssets().open("speech74.dat"))){
+            int count=0;
+            while(in.available()>0){
+                byte[] group=new byte[in.readInt()];in.readFully(group);
+                byte[] expected=new byte[in.readInt()];in.readFully(expected);
+                byte[] bytes=new byte[in.readInt()];in.readFully(bytes);
+                short[] pcm=new short[bytes.length/2];
+                java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm);
+                long start=SystemClock.elapsedRealtime();
+                StringBuilder line=new StringBuilder();
+                try(org.vosk.Recognizer r=new org.vosk.Recognizer(model,16000)){
+                    for(int pos=0;pos<pcm.length;pos+=1600){
+                        int end=Math.min(pcm.length,pos+1600);
+                        if(r.acceptWaveForm(java.util.Arrays.copyOfRange(pcm,pos,end),end-pos))
+                            line.append(new org.json.JSONObject(r.getResult()).optString("text")).append(' ');
+                    }
+                    line.append(new org.json.JSONObject(r.getFinalResult()).optString("text"));
+                }
+                long mid=SystemClock.elapsedRealtime();
+                String result=whisper.run(pcm);
+                Bundle sample=new Bundle();
+                sample.putString("speech74",new org.json.JSONObject().put("group",new String(group,"UTF-8"))
+                    .put("goal",Sketch.words(new String(expected,"UTF-8"))).put("vosk",line.toString().trim())
+                    .put("result",result).put("ms",SystemClock.elapsedRealtime()-mid).put("voskMs",mid-start)
+                    .put("index",count++).toString());
+                sendStatus(1,sample);
+            }
+            checks.putInt("clips",count);
+        }
+    }
     private void speech74(Context ctx,Bundle checks)throws Exception{
         if(!Build.HARDWARE.matches("ranchu|goldfish"))throw new IllegalStateException("Emulator only");
         String[][] fixed={{"do not add it there","add it there"},{"go offline","go online"},{"stop sharing","start sharing"},
@@ -969,11 +1089,97 @@ public class OfflineCheck extends Instrumentation {
             for(int i=0;i<6;i++)require("observe".equals(step.evaluate(policy,v,false)),"navigation loop");
         }
     }
+    // Emulator-only. Feed final transcripts through the real review listener and inspect
+    // the external offline editor separately with UIAutomator. No contact access.
+    private void draftRegression(Context context,Bundle checks)throws Exception{
+        if(!Build.HARDWARE.matches("ranchu|goldfish") ||
+                !"dev.pocket.demomail".equals(new MailComposer.Editors(context).named("Demo Mail")))
+            throw new IllegalStateException("Disposable emulator with Demo Mail required");
+        ActivityMonitor monitor=addMonitor(DraftActivity.class.getName(),null,false);
+        try{
+            runOnMainSync(()->DraftActivity.launchReview(context,"Jo","Old train","Old ticket"));
+            DraftActivity old=(DraftActivity)monitor.waitForActivityWithTimeout(10000);
+            if(old==null)throw new AssertionError("First review did not open");
+            waitForIdleSync();
+            removeMonitor(monitor);
+            monitor=addMonitor(DraftActivity.class.getName(),null,false);
+            BoardNotes notes=new BoardNotes();
+            notes.notes.add("Unrelated first note");notes.notes.add("Ship the demo Friday");
+            runOnMainSync(()->BoardActivity.reviewNotes(context,"draft an email from note to",notes,true));
+            DraftActivity fresh=(DraftActivity)monitor.waitForActivityWithTimeout(10000);
+            if(fresh==null)throw new AssertionError("Second review timed out");
+            if(fresh==old)throw new AssertionError("Stale draft reused");
+            waitForIdleSync();
+            java.lang.reflect.Field mic=DraftActivity.class.getDeclaredField("reviewVoice");
+            java.lang.reflect.Field listener=Speech.class.getDeclaredField("listener");
+            mic.setAccessible(true);listener.setAccessible(true);
+            android.widget.EditText body=fresh.findViewById(3);
+            android.widget.EditText to=fresh.findViewById(1);
+            if(!"Ship the demo Friday".equals(body.getText().toString()) || to.length()!=0)
+                throw new AssertionError("Stale review fields");
+            checks.putBoolean("freshDraft",true);
+            boolean chooser="draftChoice".equals(pace);
+            MailComposer.Editors editors=new MailComposer.Editors(context);
+            if(chooser && (editors.preferred!=null || editors.labels.size()<2))
+                throw new AssertionError("Chooser test needs at least two mail apps and no default");
+            for(String words:new String[]{"jo at example dot test","actually change it to sam at example dot test",
+                    chooser?"open draft":"open draft in Missing Mail",chooser?"demo mail":"open draft in demo mail"}){
+                Speech capture=(Speech)mic.get(fresh);
+                if(capture==null)throw new AssertionError("Voice inactive before "+words);
+                Speech.Listener callback=(Speech.Listener)listener.get(capture);
+                runOnMainSync(()->callback.done(words));
+                if(!words.startsWith("jo") && !"sam@example.test".equals(to.getText().toString()))
+                    throw new AssertionError("Correction lost");
+                if((words.contains("Missing") || words.equals("open draft")) && fresh.isFinishing())throw new AssertionError("Unknown app opened");
+            }
+            if(!fresh.isFinishing())throw new AssertionError("Failed to open named editor");
+            checks.putBoolean("namedEditorRequested",true);
+        }finally{removeMonitor(monitor);}
+    }
+    // Real microphone Activity lifecycle, synthetic final words, no provider access.
+    private void voiceLoop(Bundle checks)throws Exception{
+        if(!Build.HARDWARE.matches("ranchu|goldfish"))throw new IllegalStateException("Disposable emulator required");
+        for(int i=0;i<100 && HarnessService.current()==null;i++){waitForIdleSync();SystemClock.sleep(125);}
+        if(HarnessService.current()==null)throw new AssertionError("Enable the Live accessibility service on the test emulator");
+        if(Hybrid.enabled(getTargetContext()))throw new AssertionError("Run offline only");
+        runOnMainSync(HarnessService::startLive);
+        LivePanel panel=HarnessService.live;
+        if(panel==null)throw new AssertionError("Missing Live panel");
+        java.lang.reflect.Field field=LivePanel.class.getDeclaredField("conversation");
+        field.setAccessible(true);
+        LiveRules.Conversation session=(LiveRules.Conversation)field.get(panel);
+        try{
+            runOnMainSync(()->panel.testVoiceTurn("keep listening"));
+            for(int i=0;i<60 && panel.voiceActivity==null;i++){waitForIdleSync();SystemClock.sleep(80);}
+            if(panel.voiceActivity==null || !session.continuous())throw new AssertionError("Continuous microphone did not open");
+            checks.putBoolean("micActivity",true);
+            runOnMainSync(()->{
+                panel.transcript("stop listening");
+                panel.voiceActivity.endVoice();
+                panel.voiceFinal();
+            });
+            SystemClock.sleep(650);waitForIdleSync();
+            if(session.active() || panel.wantsVoice() || panel.voiceActivity!=null)throw new AssertionError("Stop did not release microphone");
+            checks.putBoolean("stopReleased",true);
+            runOnMainSync(()->{
+                panel.testVoiceTurn("start a conversation");
+                panel.visualSpeechStarted("Which one?");
+                panel.interruptPlayback(PlaybackCommands.OFFLINE);
+                panel.visualSpeechFinished();
+            });
+            SystemClock.sleep(700);waitForIdleSync();
+            if(session.active() || panel.wantsVoice() || panel.voiceActivity!=null || Hybrid.enabled(getTargetContext()))
+                throw new AssertionError("Stale speech resumed after offline");
+            checks.putBoolean("offlineStopped",true);
+        }finally{runOnMainSync(HarnessService::stopLive);}
+    }
     @Override public void onStart(){
         Bundle checks=new Bundle();
         try {
+            if("voiceLoop".equals(pace)){voiceLoop(checks);finish(Activity.RESULT_OK,checks);return;}
             if("visual".equals(pace)){VisualCheck.run(this,checks);finish(Activity.RESULT_OK,checks);return;}
             Context ctx=getTargetContext();
+            if("draftRegression".equals(pace) || "draftChoice".equals(pace)){draftRegression(ctx,checks);finish(Activity.RESULT_OK,checks);return;}
             String goal="Look in Demo Mail for train tickets and write a quick email";
             String lookup="{\"tool\":\"lookup\",\"app\":\"Demo Mail\",\"query\":\"train tickets\"}";
             if(!Hybrid.complex(goal) || !new Hybrid(goal,lookup,false).task.openResult ||
@@ -1000,6 +1206,8 @@ public class OfflineCheck extends Instrumentation {
             if("overlap".equals(pace)){overlapTest(ctx,checks);finish(Activity.RESULT_OK,checks);return;}
             if("speaker".equals(pace)){speakerTest(ctx,checks);finish(Activity.RESULT_OK,checks);return;}
             if("tour".equals(pace)){tourTest(ctx,checks);finish(Activity.RESULT_OK,checks);return;}
+            if("streamSpeech".equals(pace)){streamSpeech(ctx,checks);finish(Activity.RESULT_OK,checks);return;}
+            if("compareSpeech".equals(pace)){compareSpeech(ctx,checks);finish(Activity.RESULT_OK,checks);return;}
             if("speech74".equals(pace)){speech74(ctx,checks);finish(Activity.RESULT_OK,checks);return;}
             if("questions".equals(pace)){questionTest(ctx,checks);finish(Activity.RESULT_OK,checks);return;}
             if("preview".equals(pace)){previewTest(ctx,checks);finish(Activity.RESULT_OK,checks);return;}
