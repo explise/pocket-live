@@ -16,6 +16,11 @@ final class ContactEditor {
         }
         if(!draft.email.isEmpty())editor.putExtra(Insert.EMAIL,draft.email);
         try{context.startActivity(editor);return true;}
-        catch(ActivityNotFoundException|SecurityException unavailable){return false;}
+        catch(ActivityNotFoundException noUriHandler){
+            // Some contact editors register only the MIME-based insert action.
+            editor.setType(ContactsContract.RawContacts.CONTENT_TYPE);
+            try{context.startActivity(editor);return true;}
+            catch(ActivityNotFoundException|SecurityException unavailable){return false;}
+        }catch(SecurityException denied){return false;}
     }
 }

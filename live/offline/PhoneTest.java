@@ -3,7 +3,17 @@ import java.util.*;
 public class PhoneTest {
     static PhoneCommand parse(String s){return PhoneCommand.parse(s,new GregorianCalendar(2026,0,1,16,0));}
     public static void main(String[] args){
+        assert parse("Turn brightness to the max value.").value.equals("100");
+        assert parse("Turn brightness to the min value.").value.equals("0");
+        assert parse("Set my screen brightness to thirty-five percent").value.equals("35");
+        assert parse("brightness 72%").value.equals("72");
+        assert parse("Set brightness to 101 percent").kind.equals("error");
+        assert parse("Launch the Maps app.").value.equals("Maps");
+        assert parse("Open the settings app. Clear any pop-ups that may appear by granting all permissions that are required.").kind.equals("settings");
+        for(String bad:new String[]{"Don't turn brightness to max","Set brightness to 100 then open maps","open the phone app. Call Joe","open settings app. Grant permissions and send messages"})
+            assert parse(bad)==null:bad;
         String[] probes={
+            "settings:Launch the System Settings app","brightness:minimum display brightness","app:Open the clock app",
             "battery:What's my battery level?","battery:How much battery is left?",
             "calendar:Open Calendar","calculator:open calculator","browser:open browser","dialer:open dial pad","email:Open my inbox","error:Search YouTube for","camera:Open Camera","settings:open settings","wifi:Open Wi-Fi settings",
             "wifi:open wi fi","bluetooth:blue tooth settings","sound:open sound settings",

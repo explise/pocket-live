@@ -22,7 +22,7 @@ final class PhoneCommand {
         {"display","(?:open |show )?(?:display|brightness) settings"},
         {"sound","(?:open |show )?(?:sound|volume) settings"},
         {"storage","(?:open |show |check )?(?:my )?storage(?: settings)?"},
-        {"settings","(?:open |show )?(?:phone )?settings"},
+        {"settings","(?:(?:open|launch|show|go to|start) )?(?:the |my )?(?:(?:phone|system|android|device) )?settings(?: app)?"},
         {"calendar","(?:open |show )(?:my |the )?calendar"},
         {"calculator","(?:open |launch )(?:the )?calculator"},
         {"browser","(?:open |launch )(?:the |my )?(?:web )?browser"},
@@ -51,6 +51,42 @@ final class PhoneCommand {
     static {
         for(int i=0;i<ROUTES.length;i++)PATTERNS[i]=Pattern.compile(ROUTES[i][1],Pattern.CASE_INSENSITIVE);
     }
+    private static final Pattern BRIGHTNESS=Pattern.compile(
+        "(?i)^(?:(?:set|change|adjust|turn|raise|lower|increase|decrease|reduce) )?"+
+        "(?:the |my )?(?:(?:display|screen|phone) )?brightness(?: level)? (?:up |down )?(?:to |at )?(?:the )?"+
+        "(max(?:imum)?|min(?:imum)?|full|highest|lowest|brightest|dimmest|[0-9]{1,3}(?: ?%| percent)?|[a-z -]+ percent)(?: value| level)?$");
+    private static final Pattern EXTREME=Pattern.compile(
+        "(?i)^(?:set |use |turn on )?(max(?:imum)?|min(?:imum)?|full|highest|lowest) (?:screen |display )?brightness$");
+    private static final Pattern LAUNCH=Pattern.compile(
+        "(?i)^(?:open|launch|start|show|go to) (?:the |my )?([\\p{L}0-9][\\p{L}0-9 &_'’-]{0,44}?)( app)?(?:[.!] (.+))?$");
+    // A separate permission instruction never authorizes any action on a system prompt.
+    // Dispatch only the unambiguous launcher portion and return control to the user.
+    private static PhoneCommand launch(String text){
+        Matcher m=LAUNCH.matcher(text);
+        if(!m.matches() || (m.group(2)==null && m.group(3)==null))return null;
+        String app=m.group(1).trim();
+        if(app.matches("(?i).*\\b(?:then|or|and|tap|press|type|click|grant|allow|delete|send|buy|call|install|confirm|permission|permissions)\\b.*"))return null;
+        String extras=m.group(3);
+        if(extras!=null && (!extras.matches("(?i)(?:grant|allow|clear|handle|review|accept|approve|dismiss) [a-z -]*\\bpermissions?\\b[a-z -]*")
+            || extras.matches("(?i).*\\b(?:and|or|then|delete|send|open|pay|buy|install|call)\\b.*")))return null;
+        if(app.matches("(?i)(?:(?:phone|system|android|device) )?settings"))return of("settings","");
+        return of("app",app);
+    }
+
+    private static PhoneCommand brightness(String text){
+        Matcher m=BRIGHTNESS.matcher(text);
+        if(!m.matches()){
+            m=EXTREME.matcher(text);
+            if(!m.matches())return null;
+        }
+        String n=m.group(1).toLowerCase(Locale.US).replaceFirst("(?: ?%| percent)$","").replace('-',' ');
+        if(n.matches("max(?:imum)?|full|highest|brightest"))return of("brightness","100");
+        if(n.matches("min(?:imum)?|lowest|dimmest"))return of("brightness","0");
+        int percent=n.trim().isEmpty()?-1:n.equals("one hundred")?100:ClockCommand.number(n);
+        return percent<0 || percent>100?of("error","Use a screen brightness from 0 to 100%."):
+            of("brightness",String.valueOf(percent));
+    }
+
     static PhoneCommand parse(String raw,Calendar now){
         if(raw.length()>480 || LiveRules.cancelled(raw)) return null;
         String text=raw.trim().replace("’","'").replaceAll("\\s+"," ").replaceFirst("(?i)^(?:please |can you |could you )+","")
@@ -60,6 +96,10 @@ final class PhoneCommand {
             return of("error","Add a destination or search term.");
         if(text.matches("(?i)(?:mute|unmute|silence)(?: "+AUDIO+")? (?:for|until|after|in) .+"))
             return of("error","Timed mute isn’t available. Media volume is unchanged.");
+        PhoneCommand light=brightness(text);
+        if(light!=null)return light;
+        PhoneCommand app=launch(text);
+        if(app!=null)return app;
         ClockCommand c=ClockCommand.parse(text,now);
         if(c!=null) return new PhoneCommand("clock","",c);
         for(int j=0;j<ROUTES.length;j++){

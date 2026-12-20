@@ -41,6 +41,13 @@ final class PhoneActions {
             String action;
             switch(p.kind){
                 case "error":return p.value;
+                case "brightness":return BrightnessControl.start(c,Integer.parseInt(p.value));
+                case "app":{
+                    String pkg=Offline.resolve(c,p.value);
+                    Intent app=pkg==null?null:c.getPackageManager().getLaunchIntentForPackage(pkg);
+                    if(app==null)return "No compatible app found.";
+                    return launch(c,app,"Opening "+p.value+" · Review any Android prompts yourself.");
+                }
                 case "clock":
                     if(p.clock.hour<0 && p.clock.seconds==0)return p.clock.message;
                     return launch(c,ClockIntent.build(p.clock),"Sent to Clock · "+p.clock.message);

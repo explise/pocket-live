@@ -15,8 +15,13 @@ final class ContactDraft {
         "(?i)^(first name|given name|last name|family name|name|phone label|phone type|phone number|phone|number|home|work|mobile|email) *: *(.+)$");
     private static final Pattern SIMPLE=Pattern.compile(
         "(?i)^(.+?) +(?:(?:at|with|on) +)?(?:(home|work|mobile) +)?(?:(?:phone|number|phone number) +)?([+0-9(][0-9() .-]*[0-9])(?: +(home|work|mobile))?$");
+    static boolean structuredRequest(String text){
+        return START.matcher(text.trim().replaceAll("[\\p{Zs}\\s]+"," ")).matches() &&
+            text.matches("(?is).*(?:[:：@]|[0-9]).*");
+    }
     static ContactDraft parse(String text){
         if(text.length()>1000 || text.matches("(?s).*\\p{Cntrl}.*"))return null;
+        text=text.replaceAll("\\p{Zs}+"," ").replace('：',':').replace('，',',').replace('；',';');
         Matcher start=START.matcher(text.trim());
         if(!start.matches())return null;
         String rest=start.group(1).trim().replaceFirst("(?i)[., ]*(?:do not|don['’]t|without) +(?:hit |press |tap )?(?:save|saving)(?: it)?[.!]?$","")
@@ -50,6 +55,7 @@ final class ContactDraft {
         if(!name.matches("[\\p{L}][\\p{L}'’-]*(?: +[\\p{L}][\\p{L}'’-]*){0,4}") ||
            name.matches("(?i).*\\b(then|and|or|ignore|cancel|send|delete|save|call|not|with|at|number|phone)\\b.*"))return null;
         String phone=fields.getOrDefault("phone",""),label=fields.getOrDefault("label","mobile").toLowerCase(Locale.ROOT);
+        phone=phone.replace('‑','-').replace('–','-').replace('‐','-');
         String email=fields.containsKey("email")?MailDraft.address(fields.get("email")):"";
         if(email==null || !label.matches("home|work|mobile"))return null;
         if(phone.isEmpty()){
