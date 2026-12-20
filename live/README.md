@@ -1,4 +1,4 @@
-# Pocket Live 0.79 for Android
+# Pocket Live 0.80 for Android
 
 Pocket Live accepts English speech and text on Android 7+ (com.pocketharness.live). Basic commands run locally. Optional cloud tools can explain accessible screen text, compare items and help edit a whiteboard or draft.
 
@@ -12,7 +12,7 @@ Pocket Live accepts English speech and text on Android 7+ (com.pocketharness.liv
 
 ## Optional floating controls
 
-1. Tap Float over apps. Enable Pocket Live in Accessibility if prompted, then return and tap Float over apps again. Only use it on screens you trust. Android may restrict Accessibility for sideloaded apps. You can still use the home screen.
+1. Tap Float over apps and review the disclosure. Choose I agree to continue. Enable Pocket Live in Accessibility if prompted, then return and tap Float over apps again. Only use it on screens you trust. Android may restrict Accessibility for sideloaded apps. You can still use the home screen.
 2. In another app, use the keyboard icon or waveform. Drag the keyboard icon to reposition the bar. A long press on the waveform opts into up to three voice turns in the same window. Tap × to stop. The square cancels a running command or finishes speech. Tap a short result to edit the previous command. The optional Quick Settings tile toggles the floating bar.
 3. Try “What can I tap?”, “Highlight Display”, “Tap it”, “Choose the other one” (two buttons), “Which option is selected?”, “Read this screen” or “What did I just tap?”. Read returns visible accessibility text in the bar. It does not speak it aloud. Control names must be exposed by the app.
 4. Try “Scroll down until you find Sound”. Live uses the first accessible scrollable container, stops at a repeated view or after five scrolls and highlights a labeled match. It does not press it.
@@ -29,17 +29,21 @@ Android forwards a request to a compatible Clock app. The app can show its own U
 - Say “Keep listening” in the floating bar for voice follow-ups in the same unlocked window for up to 90 seconds. Say “Stop listening” to end the session.
 - After confirming a visual choice, say “Remember this selection” within 30 seconds. You have two minutes to ask “What's my saved choice?” or “Draft an email from my saved selection”. Say “Forget my saved selection” to clear it sooner.
 - For a fact that should survive a restart, try “Remember that my project is Atlas”, “What is my project?” and “Update memory project to Nova”. Say “Draft an email from memory project” to review an unsent draft. Open **Memory** on the home screen to review or delete entries.
-- Saved facts use Android app-private preferences without extra encryption. Avoid storing secrets. A draft you open in another app can share its contents with that app.
+- Saved facts use an encrypted file backed by Android Keystore. On upgrade, the app removes old preferences after verifying migration. If migration fails, the old data stays available for retry. Avoid storing secrets. A draft you open in another app can share its contents with that app.
 
 ## Cloud tools and privacy
 
 To try cloud assistance, configure your own provider and API key in DeepSeek settings. Provider requests can include your commands. Enable screen text only when you want to send accessible screen content to the provider. Test with a sample list such as “Oats 750 ml ₹90” and “Soy 1 L ₹129” and ask “Which gives me more for my money?” Check quantities and times yourself, especially multipacks and time ranges.
 
-Use settings to turn screen text off again. The local “go offline” command has limited wording support. Avoid sensitive screens, payments and destructive commands. Accessibility can read screen content and act on controls. Check which field is focused before dictating text.
+Open **Privacy & access** to revoke accessibility, disable screen sharing for both providers or go offline. Going offline keeps saved keys. Select the provider in DeepSeek settings and tap **Remove saved key** to delete its key. Older credentials without a provider binding require re-entry. A key from one service cannot authenticate to the other.
+
+The app waits for a complete streamed response before validating or executing a plan. To check a live provider after running the JVM suite, use `python3 offline/device/check_provider.py --live go` with OPENCODE_API_KEY or `--live direct` with DEEPSEEK_API_KEY. This optional check consumes one request. It sends the public planner prompt and one synthetic Settings goal, validates the plan using the Android stream reader on the host JVM and prints timing. It does not exercise Android networking or execute the action.
+
+The local “go offline” command has limited wording support. Avoid sensitive screens, payments and destructive commands. Accessibility can read screen content and act on controls. Check which field is focused before dictating text.
 
 ## Release status
 
-This is a development build. The [AndroidWorld runner](offline/world/README.md) checks typed goals on a disposable emulator. It does not measure microphone accuracy or conversation latency. Use the [latency fixture](offline/device/latency/README.md) for speech timing. Before release, verify live provider authentication, recovery from failed actions, microphone behavior on physical devices and the release signing process.
+This is a development build. See [release signing and checks](RELEASE.md) for a sideloadable APK. The [AndroidWorld runner](offline/world/README.md) checks typed goals on a disposable emulator. It does not measure microphone accuracy or conversation latency. Use the [latency fixture](offline/device/latency/README.md) for speech timing. Before release, verify live provider authentication, recovery from failed actions, microphone behavior on physical devices and the release signing process.
 
 ## Rebuild and verify
 
@@ -54,7 +58,7 @@ On Linux, install JDK 17, Android SDK platform 35 and Build Tools 35.0.0. Set AN
 
 The first build downloads checksum-verified public Vosk English speech files and Android libraries including ONNX Runtime into offline/deps. It synthesizes audio cues locally and packages PocketHarness.apk with a local debug key. Use a clean checkout and keep this key private. An APK signed with a different key cannot update an existing installation.
 
-The six tool prompts ship as text. Model weights, training data and optional test datasets are excluded. The public build lacks the private parser, learned planning and reply assets and optional Whisper preview. Some workflows require these assets. The JVM suite skips PolicyTest when steps.bin is absent.
+The six tool prompts ship as text. Model weights, training data and optional test datasets are excluded. The public build lacks the private parser, learned planning and reply assets and optional Whisper preview. Some workflows require these assets. Without steps.bin, the app uses deterministic checks for labeled screen steps and switches. The JVM suite always exercises this fallback and tests the optional classifier when present.
 
 The last two commands compile test APKs. Run device and visual evaluations only on a disposable emulator with synthetic data. The scripts can change device state and interrupt accessibility sessions.
 

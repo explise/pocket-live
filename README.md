@@ -18,7 +18,7 @@ Voice input uses Vosk on the device. Typing works without microphone access. The
 
 ## Project status
 
-- **Pocket Live 0.79** includes voice and typed commands, a floating accessibility overlay, screen highlights, visual comparisons, editable whiteboards and draft tools. You can also [save a preference or reuse a selection](live/README.md#memory-and-follow-ups). Try these on synthetic examples first. Comparisons can misread multipacks and ambiguous times.
+- **Pocket Live 0.80** includes voice and typed commands, a floating accessibility overlay, screen highlights, visual comparisons, editable whiteboards and draft tools. You can also [save a preference or reuse a selection](live/README.md#memory-and-follow-ups). Version 0.80 adds encrypted local memory, revocable accessibility consent and verified screen steps that can run without a private model. Try these on synthetic examples first. Comparisons can misread multipacks and ambiguous times.
 - **Build from source** using the [Linux instructions](live/README.md#rebuild-and-verify). The build fetches public speech dependencies locally. Model weights, training data, signing keys and APKs are excluded from the current tree. Features requiring private models are unavailable in a clean checkout.
 - **Testing** covers command logic and visual tools. The device and fixture scripts support separate emulator checks. Hands-free performance across apps still needs testing.
 
