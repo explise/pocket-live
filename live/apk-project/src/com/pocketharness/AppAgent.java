@@ -361,7 +361,10 @@ final class AppAgent {
                                 panel.sessionWorking(goal.request,video?"Opening video":"Opening "+a.targetLabel);
                                 if(video)wasSilent=!service.getSystemService(android.media.AudioManager.class).isMusicActive();
                                 dispatched=click(root,a,screen.window);
-                                if(dispatched && !goal.media && goal.topic.equalsIgnoreCase(a.targetLabel))destination=a.targetLabel;
+                                // A matching page title completes navigation, but a draft still needs
+                                // a verified result ID and explicit review.
+                                if(dispatched && !goal.media && !goal.draftResult && goal.topic.equalsIgnoreCase(a.targetLabel))
+                                    destination=a.targetLabel;
                                 break;
                         }
                     }finally{root.recycle();}

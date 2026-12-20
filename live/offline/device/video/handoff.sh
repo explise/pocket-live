@@ -298,10 +298,14 @@ def run_to_review(goal, query, answer=None, clarify=False, spoken_answer=False, 
         poll_provider(query, answer, clarify, store)
         current = state("review")
         panel = current.get("panel", "")
-        if "Prepare draft" in panel and "Cancel task" in panel:
+        if {"Review result", "Prepare draft", "Cancel"}.issubset(panel.split(" | ")):
             label = store.get("label")
             if not label:
                 raise RuntimeError("Planner reached review without a selected label")
+            if clarify and (not answered or store.get("clarification_answer") != answer):
+                raise RuntimeError("Review bypassed the requested clarification")
+            if "Checking Fixture Video" in panel or "Type a command" not in panel:
+                raise RuntimeError("Review still showing the search controls: " + panel)
             if label not in panel:
                 raise RuntimeError("Review card missing selected title: " + label + " / " + panel)
             if panel.count(label) != 1:
@@ -558,8 +562,8 @@ def main():
             raise RuntimeError("Provider consent change did not reject review; panels=" + repr(seen[-6:]))
         consent_message = consent_state.get("panel", "")
     else:
-        if "Prepare draft" in pre_panel:
-            raise RuntimeError("Consent did not invalidate review")
+        if "Provider settings changed" not in pre_panel:
+            raise RuntimeError("Missing explicit consent cancellation: " + pre_panel)
         consent_message = pre_panel
     hook("provider", "--es op consent_on")
     time.sleep(0.5)
@@ -586,8 +590,23 @@ def main():
                              "foreground_after": "launcher/home (not Fixture Video/DraftActivity/Demo Mail)"})
     print("PASS run6 changed window invalidated review, old action rejected, no draft/composer launched")
 
+    # An exact topic tap opens a page with the same title. Navigation alone
+    # must not consume the compound task before the review is shown.
+    start_fixture(reverse=False)
+    exact_goal = GOAL.replace("Harbor", "Sky atlas")
+    _, _, exact_title = run_to_review(exact_goal, "Sky atlas")
+    if exact_title != "Sky atlas":
+        raise RuntimeError("Exact-title navigation selected the wrong evidence")
+    hook("request", "--es text 'cancel'")
+    wait_depth(lambda: "Task cancelled." in state("exact-cancel").get("panel", ""),
+               12, "Exact-title review did not cancel")
+    no_draft_foreground("exact-title")
+    evidence["runs"].append({"case": "exact-title-review", "selected_title": exact_title,
+                             "draft_opened": False})
+    print("PASS run7 exact topic navigation continued to review")
+
     (EVIDENCE / "summary.json").write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print("HANDOFF PASS: 6 deterministic review cases on disposable PocketLiveQA; destination proof in", EVIDENCE)
+    print("HANDOFF PASS: 7 deterministic review cases on disposable PocketLiveQA; destination proof in", EVIDENCE)
 
 
 if __name__ == "__main__":

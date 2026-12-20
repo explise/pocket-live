@@ -73,6 +73,7 @@ public class VideoActivity extends Activity {
         handoffShowingResults=false;
         page.removeAllViews();
         heading("Catalog");
+        heading("Sky atlas");
         android.util.Log.i("FixtureVideo","Handoff Catalog");
         EditText input=new EditText(this);
         input.setHint("Search");

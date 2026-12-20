@@ -711,7 +711,7 @@ final class LivePanel implements AppAgent.ResultOwner {
     private void layout() {
         invalidateDock();
         int previousWidth=lp.width;
-        lp.width=Math.min(dp(compact && replyView==null?158:440),service.getResources().getDisplayMetrics().widthPixels-dp(28));
+        lp.width=Math.min(dp(compact && replyView==null && taskProgress==null?158:440),service.getResources().getDisplayMetrics().widthPixels-dp(28));
         if(previousWidth==dp(158) && lp.width>previousWidth && card.isAttachedToWindow() && LivePulse.motion(service)){
             card.setScaleX(.88f);
             card.animate().scaleX(1f).setDuration(180).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
@@ -788,6 +788,10 @@ final class LivePanel implements AppAgent.ResultOwner {
     }
     private void startEditing() {
         endTalk();
+        if(reviewActive){
+            stopReviewVoice();stopVoice();rules.reset();
+            compose(true,"");return;
+        }
         if(answering()){
             questionTurn++;stopVoice();rules.reset();
             showQuestion(true,"Your answer");return;
@@ -829,11 +833,12 @@ final class LivePanel implements AppAgent.ResultOwner {
             if(!appAgent.sameSource()){idle("Screen changed. Task stopped.");return;}
         }
         boolean keepReply=handsFree() && (replyView instanceof ReplyView || replyView instanceof ChatCard);
-        int token=answer || keepReply?rules.reset():reset();
+        if(reviewActive)stopReviewVoice();
+        int token=answer || keepReply || reviewActive?rules.reset():reset();
         if(keepReply)ui.removeCallbacks(shrink);
         defocus();
         capturedWindow=window();
-        if(!answer)stageVoice(token);
+        if(!answer && !reviewActive)stageVoice(token);
         voicePrefix=field.command();
         dictating=true;
         if(answer)showQuestion(false,"Starting microphone…");
@@ -1236,7 +1241,9 @@ final class LivePanel implements AppAgent.ResultOwner {
         if(remaining<1)remaining=1;
         ui.postDelayed(reviewTimeout,remaining);
         renderTaskProgress();
-        layout();
+        // The progress card now owns cancel. Retire the searching row and
+        // keep voice and keyboard input available for the review response.
+        compose(false,"");
         if(spoken && voiceTurn.current(reviewVoiceTicket))sayReviewPrompt(label);
     }
 
