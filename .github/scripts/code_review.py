@@ -26,10 +26,10 @@ Critical means compromise or data loss. Major means a reproducible functional fa
 crash, or security regression. Style, maintainability, optional hardening and test coverage
 alone are at most minor. Confidence is an integer 0-100. Reserve 90+ for direct evidence.
 Return ONLY JSON with exactly this shape and at most ten distinct findings, worst first:
-{"findings":[{"path":"exact filename","line":12,"side":"RIGHT","severity":"major",
+{"findings":[{"change":12,"severity":"major",
 "confidence":95,"problem":"trigger and observable impact","fix":"specific remedy"}]}
-Use RIGHT for added lines (+12|...), LEFT for deleted lines (-12|...). Cite only those
-numbered changes. Other lines are context. Allowed severities: critical, major, minor,
+Each changed line has a unique integer prefix, e.g. 12|+new line or 13|-old line.
+Copy that integer into change. Do not use file line numbers. Other lines are context. Allowed severities: critical, major, minor,
 suggestion. Each problem and fix must be 1-400 characters. If clean return {"findings":[]}."""
 
 
@@ -79,7 +79,7 @@ def pages(path):
 
 def prepare(files, expected):
     """Count both sides to reject silently truncated, binary or missing patches."""
-    changes = set()
+    changes = {}
     patches = []
     size = 0
     for item in files:
@@ -98,13 +98,13 @@ def prepare(files, expected):
             elif old is None:
                 raise Incomplete("Invalid patch header.")
             elif row.startswith("+"):
-                changes.add((path, "RIGHT", new))
-                rows.append(f"+{new}|{row[1:]}")
+                changes[len(changes) + 1] = (path, "RIGHT", new)
+                rows.append(f"{len(changes)}|{row}")
                 added += 1
                 new += 1
             elif row.startswith("-"):
-                changes.add((path, "LEFT", old))
-                rows.append(f"-{old}|{row[1:]}")
+                changes[len(changes) + 1] = (path, "LEFT", old)
+                rows.append(f"{len(changes)}|{row}")
                 deleted += 1
                 old += 1
             elif row.startswith(" "):
@@ -135,16 +135,23 @@ def validate(reply, changes):
     try:
         choice = reply["choices"][0]
         if choice["finish_reason"] != "stop":
+            raise Incomplete("Model did not finish. Split the change or retry the review.")
+        text = choice["message"]["content"]
+        if not isinstance(text, str):
             raise ValueError()
-        result = json.loads(choice["message"]["content"], object_pairs_hook=unique_keys)
+        # Accept a single fenced JSON document, never trailing explanations.
+        fenced = re.fullmatch(r"`{3}(?:json)?\s*(.*?)\s*`{3}", text.strip(), re.DOTALL)
+        result = json.loads(fenced.group(1) if fenced else text, object_pairs_hook=unique_keys)
         findings = result["findings"]
         if set(result) != {"findings"} or not isinstance(findings, list) or len(findings) > MAX_FINDINGS:
             raise ValueError()
         for f in findings:
-            if set(f) != {"path", "side", "line", "severity", "confidence", "problem", "fix"}:
+            if set(f) != {"change", "severity", "confidence", "problem", "fix"}:
                 raise ValueError()
-            if type(f["line"]) is not int or (f["path"], f["side"], f["line"]) not in changes:
-                raise ValueError()
+            number = f.pop("change")
+            if type(number) is not int or number not in changes:
+                raise Incomplete("Model cited an unknown change ID. Re-run the review.")
+            f["path"], f["side"], f["line"] = changes[number]
             if f["severity"] not in SEVERITY or type(f["confidence"]) is not int or not 0 <= f["confidence"] <= 100:
                 raise ValueError()
             for field in ("problem", "fix"):
@@ -152,14 +159,15 @@ def validate(reply, changes):
                     raise ValueError()
         return findings
     except (ValueError, IndexError, KeyError, TypeError):
-        raise Incomplete("Invalid or incomplete review, or citation outside the diff. Re-run the check.") from None
+        raise Incomplete("Model output failed JSON or schema validation. Re-run the review.") from None
 
 
 def review(patches, changes):
     key = os.environ.get("OPENCODE_API_KEY")
     if not key:
         raise Incomplete("Missing OpenCode credential. Check repository Actions secrets.")
-    payload = {"model": MODEL, "temperature": 0, "max_tokens": 4096,
+    payload = {"model": MODEL, "temperature": 0, "max_tokens": 8192,
+               "thinking": {"type": "disabled"},
                "messages": [{"role": "system", "content": PROMPT},
                             {"role": "user", "content": json.dumps(patches, ensure_ascii=False)}]}
     session = os.environ["GITHUB_REPOSITORY"] + "#pr-" + os.environ["PR_NUMBER"]

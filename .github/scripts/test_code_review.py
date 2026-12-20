@@ -9,7 +9,7 @@ import code_review as gate
 
 FILE = {"filename": "example.py", "additions": 2, "deletions": 1,
         "patch": "@@ -2,2 +2,2 @@\n old\n-removed\n+new\n@@ -22,0 +23 @@\n+more"}
-FINDING = dict(path="example.py", side="RIGHT", line=3, severity="major",
+FINDING = dict(change=2, severity="major",
                confidence=90, problem="Reproducible issue", fix="Guard the input")
 
 
@@ -26,13 +26,22 @@ class ReviewTest(unittest.TestCase):
         self.patches, self.changes = gate.prepare([FILE], 1)
 
     def test_line_numbers(self):
-        self.assertEqual(self.changes, {("example.py", "LEFT", 3),
+        self.assertEqual(set(self.changes.values()), {("example.py", "LEFT", 3),
                                        ("example.py", "RIGHT", 3), ("example.py", "RIGHT", 23)})
-        self.assertIn("+23|more", self.patches[0]["patch"])
-        self.assertIn("-3|removed", self.patches[0]["patch"])
+        self.assertIn("3|+more", self.patches[0]["patch"])
+        self.assertIn("1|-removed", self.patches[0]["patch"])
+
+    def test_fenced_response_and_server_side_locations(self):
+        fence = chr(96) * 3
+        text = fence + "json\n" + json.dumps({"findings": [FINDING]}) + "\n" + fence
+        parsed = gate.validate(completion(text), self.changes)
+        self.assertEqual(parsed[0]["path"], "example.py")
+        self.assertEqual(parsed[0]["line"], 3)
+        with self.assertRaises(gate.Incomplete):
+            gate.validate(completion(text + " extra"), self.changes)
 
     def test_scope(self):
-        for invalid in (dict(line=2), dict(line=23, side="LEFT"), dict(path="other.py")):
+        for invalid in (dict(change=0), dict(change=4), dict(change=True), dict(path="other.py")):
             with self.subTest(invalid=invalid), self.assertRaises(gate.Incomplete):
                 gate.validate(response({**FINDING, **invalid}), self.changes)
 
@@ -48,7 +57,7 @@ class ReviewTest(unittest.TestCase):
             parsed = gate.validate(response(dict(FINDING, severity=level, confidence=confidence)), self.changes)
             self.assertEqual(gate.report(parsed)[1], expected)
         self.assertEqual(gate.report(gate.validate(response(), self.changes))[1], 0)
-        self.assertEqual(gate.report([dict(FINDING, severity="minor"), FINDING])[1], 1)
+        self.assertEqual(gate.report(gate.validate(response(dict(FINDING, severity="minor"), FINDING), self.changes))[1], 1)
 
     def test_invalid_response_never_passes(self):
         for reply in ({}, completion("bad"), completion('{"findings":[]}', "length"),
@@ -60,7 +69,7 @@ class ReviewTest(unittest.TestCase):
                 gate.validate(reply, self.changes)
 
     def test_untrusted_output_is_rendered_as_text(self):
-        body, _ = gate.report([dict(FINDING, problem="~~~\n@everyone\n![tracking](https://example.org)")])
+        body, _ = gate.report(gate.validate(response(dict(FINDING, problem="~~~\n@everyone\n![tracking](https://example.org)")), self.changes))
         self.assertNotIn("@everyone", body)
         self.assertEqual(body.count("~~~"), 2)
 
@@ -88,7 +97,7 @@ class ReviewTest(unittest.TestCase):
         ), patch.object(gate, "current", return_value={"changed_files": 1}), patch.object(
             gate, "pages", return_value=[FILE]
         ), patch.object(gate, "publish") as publish, patch.object(gate, "review") as review:
-            review.side_effect = [[], [FINDING], gate.Incomplete("provider down")]
+            review.side_effect = [[], gate.validate(response(FINDING), self.changes), gate.Incomplete("provider down")]
             self.assertEqual([gate.main() for _ in range(3)], [0, 1, 2])
             self.assertIn("Review incomplete", publish.call_args.args[1])
 
