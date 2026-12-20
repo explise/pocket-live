@@ -167,6 +167,20 @@ public final class TestHook extends BroadcastReceiver {
                     pending.finish();
                     return;
                 }
+                case "hands_free": {
+                    final String words=intent.getStringExtra("text");
+                    ui.post(()->{
+                        LivePanel live=HarnessService.live;
+                        if(live==null)return;
+                        if(words==null)live.startHandsFree();
+                        else if(live.wantsVoice() && live.voiceActivity!=null){
+                            live.transcript(words);
+                            live.voiceActivity.endVoice();
+                            live.voiceFinal();
+                        }
+                    });
+                    pending.finish();return;
+                }
                 case "voice_pcm": {
                     final String path = "voice-second.pcm";
                     new Thread(() -> {
@@ -311,6 +325,8 @@ public final class TestHook extends BroadcastReceiver {
             state.put("marks", marks);
             state.put("ui", surface.dumpUiForHarness());
             state.put("panel", panelText(live.card));
+            state.put("handsFree",live.handsFree());
+            state.put("recording",live.wantsVoice() && live.voiceActivity!=null);
         }
         File dir = app.getExternalFilesDir(null);
         if (!dir.isDirectory() && !dir.mkdirs()) return;

@@ -152,7 +152,7 @@ assert marker in gtext
 gtext = gtext.replace(marker, marker + """
         if (ctx != null) {
             String query=input.optString("request");
-            if(query.equals("Name a fixture planet") || query.equals("Tell me more") || query.equals("Make it shorter")){
+            if(query.equals("Name a fixture planet") || query.equals("Tell me more") || query.equals("Make it shorter") || query.equals("No, I meant Mars")){
                 TestHook.append(ctx,new JSONObject().put("type","chat_fixture").put("input",input));
                 return new JSONObject().put("tool","answer").put("text",query.equals("Name a fixture planet")?"Saturn":"Fixture answer").toString();
             }
