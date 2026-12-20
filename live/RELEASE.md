@@ -38,3 +38,21 @@ With only the trusted certificate digest and SDK environment configured, in a ma
     (cd build && sha256sum -c PocketLive-release.apk.sha256)
 
 The verifier checks the package, version, minimum and target SDK, signing identity, debug flags, backup policy, cleartext flag, harness exclusions, selected assets, ZIP alignment and native ELF load segments. A checksum detects accidental changes. The verified certificate establishes the signing identity.
+
+## Distribution decision
+
+The assistant can plan steps using a provider and act through Accessibility. Treat this build as a sideload candidate. [Google Play's AccessibilityService policy](https://support.google.com/googleplay/android-developer/answer/10964491?hl=en) restricts autonomous decisions and execution and allows narrowly defined deterministic scripts. A disclosure alone cannot resolve that restriction. Before considering Play, separately review every model-to-action path, remove autonomous accessibility execution from a store profile and complete the applicable declaration and data disclosures. Do not claim the verified disability-tool exemption for a general-purpose assistant.
+
+## Acceptance run on dedicated phones
+
+Use synthetic data and test accounts. Record the APK digest, model, OS and outcome per handset. Keep personal content, device identifiers, raw audio, keys and screen text out of reports. Repeat on Pixel, Samsung and Xiaomi hardware, including an Android 16 device. The emulator suite cannot establish release readiness for those phones.
+
+| Area | Exercise | Pass condition |
+| --- | --- | --- |
+| Access | Decline the initial disclosure, enable access, revoke it while the panel is active and relaunch | Basic local commands still work. Revocation closes the panel and prevents further accessibility operations. |
+| Microphone | Deny access, grant, lock mid-turn, switch apps, start a call and interrupt playback | No stale transcript executes. The mic indicator clears and capture stays off until requested again. |
+| Recognition | Run the [latency fixture](offline/device/latency/README.md) with quiet and noisy speech and Bluetooth | Record cold and warm timings separately. Count incorrect transcripts and missing partials. Measure the delay after the user finishes speaking separately. |
+| Execution | Start a stopwatch, prepare an unstarted timer, review an unsaved contact and cancel a draft | Check the actual destination state. No duplicate tap, saved contact or sent message. |
+| Providers | Test each provider using a separate test key, switch providers during a request, revoke sharing, disconnect and reconnect | No response from an old session triggers an action. Text sharing stays off after revocation. Errors disclose no secrets. |
+| Upgrade | Install over a test build signed by the same identity, unlock, recall a synthetic preference, delete it and restart | The preference survives upgrade and stays deleted after restart. Verify that legacy keys without a provider binding require re-entry. |
+| Layout | Use portrait, landscape, large text and both navigation styles | Consent controls, microphone stop and draft cancellation remain reachable. |
