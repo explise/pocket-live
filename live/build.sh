@@ -31,7 +31,7 @@ mkdir -p gen
     -I "$PLATFORM" \
     --manifest "$SRC/AndroidManifest.xml" -A "$SRC/assets" \
     --min-sdk-version 24 --target-sdk-version 34 \
-    --version-code 90 --version-name "0.76.0-live" \
+    --version-code 93 --version-name "0.79.0-live" \
     --auto-add-overlay \
     --java gen \
     compiled.zip
