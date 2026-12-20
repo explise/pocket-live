@@ -1,0 +1,98 @@
+name: code-review
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft, edited]
+
+permissions: {}
+
+concurrency:
+  group: code-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check whitespace on the proposed merge
+        run: git diff --check HEAD^1 HEAD
+      - name: Test the review policy
+        run: python3 -B -m unittest discover -s .github/scripts -v
+      - name: Run Pocket Live offline checks
+        run: bash live/offline/check.sh
+
+  review:
+    needs: tests
+    if: >-
+      needs.tests.result == 'success' &&
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      # Never execute the proposed checkout with the model credential.
+      - name: Load the base branch reviewer
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          path="contents/.github/scripts/code_review.py?ref=$BASE_SHA"
+          # PR 1 introduces the reviewer, so its base has no script yet.
+          if [[ "$GITHUB_REPOSITORY" == explise/pocket-live && "$PR_NUMBER" == 1 ]]; then
+            path="git/blobs/1ad0aedef504216eb5bbbbd7c17482a60f9fad97"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/$path" --jq .content | base64 --decode > reviewer.py
+          test -s reviewer.py
+      - name: Review changed lines with OpenCode Go
+        working-directory: ${{ runner.temp }}
+        env:
+          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 -I reviewer.py
+
+  quality:
+    name: PR quality
+    needs: [tests, review]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Enforce tests and eligible reviews
+        env:
+          TESTS: ${{ needs.tests.result }}
+          REVIEW: ${{ needs.review.result }}
+          ELIGIBLE: >-
+            ${{ github.event.pull_request.head.repo.full_name == github.repository &&
+                contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.pull_request.author_association) }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          if [[ "$TESTS" != success ]]; then
+            echo "::error::Required tests did not pass."
+            exit 1
+          fi
+          if [[ "$DRAFT" == true ]]; then
+            echo "Draft. AI review runs when marked ready." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$ELIGIBLE" != true ]]; then
+            echo "Tests only. External PRs require maintainer review. No data sent to OpenCode." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$REVIEW" != success ]]; then
+            echo "::error::AI review blocked or incomplete. Inspect the review job and PR comment."
+            exit 1
+          fi
