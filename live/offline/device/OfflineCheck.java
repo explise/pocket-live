@@ -596,7 +596,8 @@ public class OfflineCheck extends Instrumentation {
         SharedPreferences data=ctx.getSharedPreferences("whiteboards",0);
         SharedPreferences config=Hybrid.prefs(ctx);
         if(config.contains(GoCredential.SLOT))throw new IllegalStateException("Fresh test app required");
-        config.edit().putString(GoCredential.SLOT,"fixture").putBoolean("hybrid_enabled",true).commit();
+        GoCredential.save(config,"test-only-credential".getBytes("US-ASCII"),false);
+        config.edit().putBoolean("hybrid_enabled",true).commit();
         try{
             if("suggest".equals(pace)){suggestions(ctx,data,checks);return;}
             if("explain".equals(pace)){explanations(data,checks);return;}
@@ -916,7 +917,8 @@ public class OfflineCheck extends Instrumentation {
             !pace.matches("af_heart|am_michael|af_bella"))throw new AssertionError("Isolated test build required");
         SharedPreferences config=Hybrid.prefs(ctx);
         if(config.contains(GoCredential.SLOT))throw new IllegalStateException("Fresh fixture required");
-        config.edit().putString(GoCredential.SLOT,"fixture").putBoolean("hybrid_enabled",true).commit();
+        GoCredential.save(config,"test-only-credential".getBytes("US-ASCII"),false);
+        config.edit().putBoolean("hybrid_enabled",true).commit();
         try{
             Intent intent=new Intent(ctx,BoardActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra("mode","CREATE").putExtra("diagram",true).putExtra("voice",pace);
@@ -1137,6 +1139,25 @@ public class OfflineCheck extends Instrumentation {
         }finally{removeMonitor(monitor);}
     }
     // Real microphone Activity lifecycle, synthetic final words, no provider access.
+    private void backgroundVoiceOwner(LivePanel panel,LiveRules.Conversation session,String phase)throws Exception{
+        GoalActivity owner=panel.voiceActivity;
+        if(owner==null)throw new AssertionError("No "+phase+" microphone owner");
+        boolean[] moved={false};
+        runOnMainSync(()->moved[0]=owner.moveTaskToBack(true));
+        if(!moved[0])throw new AssertionError("Could not background "+phase);
+        for(int i=0;i<60 && panel.voiceActivity==owner;i++){SystemClock.sleep(75);waitForIdleSync();}
+        if(panel.voiceActivity!=null || panel.wantsVoice() || session.active())
+            throw new AssertionError("Backgrounded "+phase+" still active");
+        // Simulate late callbacks from the old speaker and recorder after onPause.
+        runOnMainSync(()->{
+            panel.visualSpeechFinished();
+            panel.transcript("keep listening");
+            panel.voiceFinal();
+        });
+        SystemClock.sleep(800);waitForIdleSync();
+        if(panel.voiceActivity!=null || panel.wantsVoice() || session.active())
+            throw new AssertionError("Late callback reopened "+phase);
+    }
     private void voiceLoop(Bundle checks)throws Exception{
         if(!Build.HARDWARE.matches("ranchu|goldfish"))throw new IllegalStateException("Disposable emulator required");
         for(int i=0;i<100 && HarnessService.current()==null;i++){waitForIdleSync();SystemClock.sleep(125);}
@@ -1153,6 +1174,22 @@ public class OfflineCheck extends Instrumentation {
             for(int i=0;i<60 && panel.voiceActivity==null;i++){waitForIdleSync();SystemClock.sleep(80);}
             if(panel.voiceActivity==null || !session.continuous())throw new AssertionError("Continuous microphone did not open");
             checks.putBoolean("micActivity",true);
+            if("voicePause".equals(pace)){
+                backgroundVoiceOwner(panel,session,"dictation");
+                checks.putBoolean("dictationReleased",true);
+                runOnMainSync(()->{
+                    panel.testVoiceTurn("start a conversation");
+                    panel.visualSpeechStarted("Which one?");
+                });
+                for(int i=0;i<60 && panel.voiceActivity==null;i++){waitForIdleSync();SystemClock.sleep(80);}
+                if(!session.continuous() || panel.wantsVoice() || panel.voiceActivity==null)
+                    throw new AssertionError("Restricted playback microphone did not open");
+                backgroundVoiceOwner(panel,session,"playback controls");
+                checks.putBoolean("playbackReleased",true);
+                checks.putBoolean("noLateReopen",true);
+                return;
+            }
+
             runOnMainSync(()->{
                 panel.transcript("stop listening");
                 panel.voiceActivity.endVoice();
@@ -1173,10 +1210,43 @@ public class OfflineCheck extends Instrumentation {
             checks.putBoolean("offlineStopped",true);
         }finally{runOnMainSync(HarnessService::stopLive);}
     }
+    /** Fresh, unlocked emulator only. Exercise Keystore migration without a real profile. */
+    private void memoryVault(Bundle checks)throws Exception{
+        Context ctx=getTargetContext();
+        String legacyName="pocket_local_memory_v1";
+        java.io.File vault=new java.io.File(ctx.getNoBackupFilesDir(),"memory-v2.bin");
+        SharedPreferences legacy=ctx.getSharedPreferences(legacyName,Context.MODE_PRIVATE);
+        if(!Build.HARDWARE.matches("ranchu|goldfish") || DeviceMemory.locked(ctx)
+                || !legacy.getAll().isEmpty() || vault.exists() || new java.io.File(vault+".bak").exists())
+            throw new IllegalStateException("Fresh, unlocked test emulator required");
+        String label="test migration", value="Synthetic northstar";
+        if(!legacy.edit().putString(label,value).commit())throw new AssertionError("Could not seed fixture");
+        DeviceMemory.migrate(ctx);
+        java.util.Map<String,String> restored=DeviceMemory.snapshot(ctx);
+        if(restored==null || !value.equals(restored.get(label)) || !vault.isFile()
+                || !ctx.getSharedPreferences(legacyName,Context.MODE_PRIVATE).getAll().isEmpty())
+            throw new AssertionError("Migration or legacy cleanup failed");
+        byte[] encrypted=new android.util.AtomicFile(vault).readFully();
+        String stored=new String(encrypted,"ISO-8859-1");
+        if(stored.contains(label) || stored.contains(value))throw new AssertionError("Unsealed memory");
+        checks.putBoolean("migrated",true);
+        // Simulate interruption after encrypted commit and before removal of stale preferences.
+        if(!ctx.getSharedPreferences(legacyName,Context.MODE_PRIVATE).edit().putString(label,"Old value").commit())
+            throw new AssertionError("Could not seed stale fixture");
+        if(!value.equals(DeviceMemory.snapshot(ctx).get(label)) ||
+                !ctx.getSharedPreferences(legacyName,Context.MODE_PRIVATE).getAll().isEmpty())
+            throw new AssertionError("Stale entry revived");
+        checks.putBoolean("staleLegacyIgnored",true);
+        if(!DeviceMemory.clear(ctx) || !DeviceMemory.snapshot(ctx).isEmpty())
+            throw new AssertionError("Clear failed");
+        checks.putBoolean("cleared",true);
+    }
+
     @Override public void onStart(){
         Bundle checks=new Bundle();
         try {
-            if("voiceLoop".equals(pace)){voiceLoop(checks);finish(Activity.RESULT_OK,checks);return;}
+            if("voiceLoop".equals(pace) || "voicePause".equals(pace)){voiceLoop(checks);finish(Activity.RESULT_OK,checks);return;}
+            if("memoryVault".equals(pace)){memoryVault(checks);finish(Activity.RESULT_OK,checks);return;}
             if("visual".equals(pace)){VisualCheck.run(this,checks);finish(Activity.RESULT_OK,checks);return;}
             Context ctx=getTargetContext();
             if("draftRegression".equals(pace) || "draftChoice".equals(pace)){draftRegression(ctx,checks);finish(Activity.RESULT_OK,checks);return;}
