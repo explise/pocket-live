@@ -64,7 +64,19 @@ final class VisualGateway {
         return content;
     }
 
+    static final class SourceChanged extends IOException {}
+
     static final class HttpTransport implements Transport {
+        private final HarnessService service;
+        private final ScreenFrame source;
+        private final ScreenBinding anchors;
+
+        HttpTransport(HarnessService service, ScreenFrame source, ScreenBinding anchors) {
+            this.service = service;
+            this.source = source;
+            this.anchors = anchors;
+        }
+
         private volatile HttpsURLConnection active;
         private volatile boolean cancelled;
 
@@ -97,14 +109,26 @@ final class VisualGateway {
                 conn.setConnectTimeout(CONNECT_TIMEOUT);
                 conn.setReadTimeout(READ_TIMEOUT);
                 conn.setUseCaches(false);
+                conn.setInstanceFollowRedirects(false);
                 conn.setDoOutput(true);
                 conn.setFixedLengthStreamingMode(data.length);
                 conn.setRequestProperty("Content-Type", "application/json");
-                conn.setRequestProperty("User-Agent", "PocketLive/0.76 (Android)");
+                conn.setRequestProperty("User-Agent", "PocketLive/0.78 (Android)");
                 if (!binding.direct) conn.setRequestProperty("x-opencode-session", sessionId);
                 GoCredential.authorize(conn, prefs, binding);
                 check();
-                try (OutputStream out = conn.getOutputStream()) { check(); out.write(data); }
+                try (OutputStream out = conn.getOutputStream()) {
+                    check();
+                    // TLS setup can outlive both the originating window and the user's consent.
+                    ScreenCapture.Recheck fresh = ScreenCapture.recheck(service, source, anchors,
+                        android.os.SystemClock.elapsedRealtime());
+                    if (fresh.status != ScreenCapture.Status.SAME && fresh.status != ScreenCapture.Status.LAYOUT_CHANGED)
+                        throw new SourceChanged();
+                    if (!GoCredential.current(prefs, binding) || !Hybrid.visualAllowed(ctx))
+                        throw new SecurityException("Provider changed");
+                    check();
+                    out.write(data);
+                }
                 check();
                 int code = conn.getResponseCode();
                 if (code == 401 || code == 403) throw new SecurityException("Unauthorized");

@@ -16,7 +16,9 @@ out.mkdir(parents=True)
 shutil.copytree(ROOT / "apk-project/src", out / "src")
 shutil.copytree(ROOT / "apk-project/res", out / "res")
 shutil.copy(ROOT / "apk-project/AndroidManifest.xml", out / "AndroidManifest.xml")
-(out / "assets").symlink_to(ROOT / "apk-project/assets")
+# Isolate the voice fixture from the production assets and Android shared storage.
+shutil.copytree(ROOT / "apk-project/assets", out / "assets")
+shutil.copyfile(EVAL / "fixtures/voice-second.pcm", out / "assets/voice-second.pcm")
 
 # Add the test-only receiver to the manifest of the copy.
 manifest = (out / "AndroidManifest.xml").read_text()
@@ -34,7 +36,7 @@ for name in ("TestHook.java", "HarnessTransport.java"):
 # Route the session's default transport to the scripted harness.
 session = out / "src/com/pocketharness/VisualSession.java"
 text = session.read_text()
-needle = "new VisualGateway.HttpTransport()"
+needle = "new VisualGateway.HttpTransport(service, requestFrame, screenBinding)"
 assert text.count(needle) == 1, "expected exactly one default transport construction"
 text = text.replace(needle, "new HarnessTransport()")
 session.write_text(text)
@@ -145,7 +147,7 @@ build = ROOT / "build"
 script = (ROOT / "build.sh").read_text()
 script = script.replace('SRC="$ROOT/apk-project"', f'SRC="{out}"')
 script = script.replace('OUT="$ROOT/build"', f'OUT="{build}/visual-harness-build"')
-script = script.replace('-version-name "0.76.0-live"', '-version-name "0.76.0-visualtest"')
+script = script.replace('-version-name "0.79.0-live"', '-version-name "0.79.0-visualtest"')
 script = script.replace('$ROOT/PocketHarness.apk', f'{build}/VisualHarness.apk')
 harness_script = ROOT / "build-visual-harness.sh"
 harness_script.write_text(script)

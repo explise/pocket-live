@@ -81,15 +81,19 @@ final class GoGateway {
             conn.setConnectTimeout(6000);
             conn.setReadTimeout(14000);
             conn.setUseCaches(false);
+            conn.setInstanceFollowRedirects(false);
             conn.setDoOutput(true);
             conn.setFixedLengthStreamingMode(data.length);
             conn.setRequestProperty("Content-Type","application/json");
-            conn.setRequestProperty("User-Agent","PocketLive/0.76 (Android)");
+            conn.setRequestProperty("User-Agent","PocketLive/0.78 (Android)");
             if(!binding.direct)conn.setRequestProperty("x-opencode-session",session);
             GoCredential.authorize(conn,prefs,binding);
             if(!Hybrid.enabled(ctx))throw new SecurityException();
             check();
-            try(OutputStream out=conn.getOutputStream()){check();out.write(data);}
+            try(OutputStream out=conn.getOutputStream()){
+                if(!GoCredential.current(prefs,binding) || !Hybrid.enabled(ctx))throw new SecurityException();
+                check();out.write(data);
+            }
             check();
             int code=conn.getResponseCode();
             if(code==401 || code==403)throw new SecurityException();

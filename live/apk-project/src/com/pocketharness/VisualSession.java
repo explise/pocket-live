@@ -5,7 +5,6 @@ import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.speech.tts.TextToSpeech;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -51,9 +50,12 @@ final class VisualSession {
     private ScreenBinding screenBinding;
     private VisualPlan activePlan;
     private String turnRequest = "", originWindow = "", sessionId = "";
-    private int generation;
+    private volatile int generation;
     private int rounds;
-    private boolean requestPending, awaitingChoice, started, closed;
+    private boolean requestPending, awaitingChoice, working, closed;
+    private final ExecutionProof proof = new ExecutionProof();
+    private String selectedDigest = "";
+    private GoCredential.Binding selectionProvider;
     private long choiceDeadline, workDeadline;
     private String selectedEvidence = "", selectedLabel = "", selectedId = "", previousRequest = "";
     private String currentBasis = "";
@@ -68,10 +70,8 @@ final class VisualSession {
     private ScreenBinding pendingBinding;
     private final List<String> stepLog = new ArrayList<>();
     private List<String> lastLookupMatches = Collections.emptyList();
-    private String lastStepSignature = "";
-    private TextToSpeech tts;
-    private boolean ttsReady;
-    private String pendingSpeech;
+    private BoardVoice speaker;
+    private int speechGeneration;
     private int screenEventTicket;
 
     VisualSession(HarnessService service, LivePanel panel) {
@@ -85,8 +85,8 @@ final class VisualSession {
     VisualSurface surface() { return surface; }
     boolean visualShown() { return surface.isShown(); }
     boolean choiceActive() { return awaitingChoice; }
-    boolean pending() { return requestPending; }
-    boolean turnActive() { return requestPending || awaitingChoice || surface.isShown(); }
+    boolean pending() { return working || requestPending; }
+    boolean turnActive() { return pending() || awaitingChoice || surface.isShown(); }
     String selectedEvidence() { return selectedEvidence; }
 
     private long now() { return SystemClock.elapsedRealtime(); }
@@ -113,7 +113,45 @@ final class VisualSession {
         return !closed && gen == generation && HarnessService.live == panel;
     }
 
-    private void runOnUi(Runnable action) { ui.post(action); }
+    private boolean consentCurrent(GoCredential.Binding bound) {
+        return bound != null && GoCredential.current(Hybrid.prefs(service), bound)
+            && Hybrid.visualAllowed(service);
+    }
+
+    private boolean currentWindow() {
+        return frame != null && screenBinding != null && screenBinding.matches(frame)
+            && !screenBinding.expired(now()) && frame.window.equals(ScreenCapture.activeWindow(service))
+            && ScreenCapture.unsafeWindow(service, frame.window) == null;
+    }
+
+    // A late provider reply must not open an app, display an answer or retry a
+    // request after a content change in the same window.
+    private void verifySource(int gen, Runnable next) {
+        if (!isCurrent(gen)) return;
+        final ScreenFrame source = frame;
+        final ScreenBinding anchors = screenBinding;
+        final GoCredential.Binding provider = binding;
+        reads.execute(() -> {
+            ScreenCapture.Recheck fresh;
+            try {
+                fresh = gen == generation && consentCurrent(provider)
+                    ? ScreenCapture.recheck(service, source, anchors, now()) : null;
+            } catch (RuntimeException error) { fresh = null; }
+            final ScreenCapture.Recheck result = fresh;
+            ui.post(() -> {
+                if (!isCurrent(gen)) return;
+                if (!consentCurrent(provider)) { abort("Provider settings changed. Ask again."); return; }
+                if (result == null || result.status == ScreenCapture.Status.CONTENT_CHANGED
+                    || result.status == ScreenCapture.Status.STALE || !currentWindow()) {
+                    abort("The screen changed. Ask again.");
+                    return;
+                }
+                frame = result.frame;
+                screenBinding = result.binding;
+                next.run();
+            });
+        });
+    }
 
     private VisualSurface.Listener listener() {
         if (surfaceListener == null) surfaceListener = new VisualSurface.Listener() {
@@ -144,11 +182,12 @@ final class VisualSession {
 
     /** Restore a temporarily hidden overlay after cancelling typing/listening. */
     void onInputCancelled() {
-        if (closed || requestPending) return;
-        if (surfaceHidden && activePlan != null && frame != null && screenBinding != null) {
-            if (showSurface(activePlan, frame, screenBinding)) onScreenEvent();
-            else { surfaceHidden = false; resetTurnState(false); panel.sessionIdle("I couldn\u2019t show that again."); }
-        }
+        if (closed || pending() || !surfaceHidden || activePlan == null || frame == null || screenBinding == null) return;
+        final VisualPlan hidden = activePlan;
+        verifySource(generation, () -> {
+            if (!surfaceHidden || activePlan != hidden) return;
+            if (!showSurface(hidden, frame, screenBinding)) abort("I couldn’t show that again.");
+        });
     }
 
     // ------------------------------------------------------------------ routing
@@ -161,6 +200,9 @@ final class VisualSession {
             panel.sessionIdle("Enable DeepSeek in Pocket Live first.");
             return;
         }
+        // A narrow read-only request may be phrased as a question rather than an action.
+        if (text.matches("(?i)^how (?:do|can) i get past this page[?!.]?$"))
+            text = "Explain this screen and point out the available next steps.";
         if (!Hybrid.allowed(text)) {
             panel.sessionIdle("Rephrase without private codes or conflicting instructions.");
             return;
@@ -205,6 +247,12 @@ final class VisualSession {
         return false;
     }
 
+    private boolean sameSelectionSource(ScreenFrame source) {
+        return source != null && source.digest.equals(selectedDigest) && selectionProvider != null
+            && source.provider.equals(selectionProvider.provider)
+            && source.consentRevision == selectionProvider.consentRevision;
+    }
+
     private boolean hasContextualFollowUp(String request) {
         if (selectedEvidence.isEmpty() || now() >= contextUntil) return false;
         return request.matches("(?is).*\\b(draft|email|e-?mail|write|send|reply|compose|use|with|that|selected|chosen|it)\\b.*");
@@ -216,7 +264,7 @@ final class VisualSession {
         ui.removeCallbacksAndMessages(null);
         resetTurnState(false);
         surface.dismiss();
-        if (tts != null) { try { tts.stop(); } catch (RuntimeException ignored) {} }
+        stopSpeech();
         turnRequest = request;
         spokenTurn = spoken;
         binding = bound;
@@ -226,11 +274,12 @@ final class VisualSession {
         rounds = 0;
         stepLog.clear();
         lastLookupMatches = Collections.emptyList();
-        lastStepSignature = "";
+        proof.reset();
+        working = true;
         pendingPlan = null;
         pendingFrame = null;
         pendingBinding = null;
-        panel.sessionPrepare();
+        panel.sessionPrepare(spoken);
         panel.sessionWorking(request, "Reading screen");
         final String turnId = "t" + gen + "-" + Long.toHexString(System.nanoTime());
         final GoCredential.Binding requestBinding = bound;
@@ -261,6 +310,7 @@ final class VisualSession {
         if (!isCurrent(gen) || !requestPendingOrIdle(gen)) return;
         if (origin.isEmpty() || unsafe != null) {
             generation++;
+            resetTurnState(false);
             if ("protected_prompt".equals(unsafe) || "locked".equals(unsafe)) {
                 panel.sessionIdle("Unlock and finish any Android prompt first. Nothing was shared.");
             } else if ("own_app".equals(unsafe)) {
@@ -284,6 +334,12 @@ final class VisualSession {
         }
         frame = capture.frame;
         screenBinding = capture.binding;
+        if (!selectedEvidence.isEmpty() && (!hasContextualFollowUp(turnRequest)
+                || !sameSelectionSource(frame))) {
+            boolean needed = hasContextualFollowUp(turnRequest) && VisualPlanner.askedForDraft(turnRequest);
+            clearContext();
+            if (needed) { fail("The selected item changed. Choose it again."); return; }
+        }
         sendRound(gen, null);
     }
 
@@ -299,10 +355,13 @@ final class VisualSession {
         if (rounds >= MAX_ROUNDS) { fail("I couldn’t verify that plan."); return; }
         if (now() >= workDeadline) { fail("That took too long. Ask again."); return; }
         if (frame == null || screenBinding == null) { fail("Screen unavailable. Try again."); return; }
+        if (!consentCurrent(binding)) { abort("Provider settings changed. Ask again."); return; }
+        if (!currentWindow()) { abort("The screen changed. Ask again."); return; }
         rounds++;
         requestPending = true;
         panel.sessionWorking(turnRequest, correction == null ? "Asking DeepSeek" : "Updating plan");
         final int round = rounds;
+        final String session = sessionId;
         final GoCredential.Binding requestBinding = binding;
         final ScreenFrame requestFrame = frame;
         final JSONObject input;
@@ -320,7 +379,7 @@ final class VisualSession {
             fail("That request is too large.");
             return;
         }
-        final VisualGateway.Transport transport = injectedTransport != null ? injectedTransport : new VisualGateway.HttpTransport();
+        final VisualGateway.Transport transport = injectedTransport != null ? injectedTransport : new VisualGateway.HttpTransport(service, requestFrame, screenBinding);
         activeTransport = transport;
         final Runnable timeout = () -> {
             if (closed || gen != generation || !requestPending || rounds != round) return;
@@ -331,12 +390,13 @@ final class VisualSession {
             resetTurnState(false);
             panel.sessionIdle("DeepSeek timed out. Try again.");
         };
-        ui.postDelayed(timeout, REQUEST_TIMEOUT_MS);
+        ui.postDelayed(timeout, Math.min(REQUEST_TIMEOUT_MS, Math.max(1, workDeadline - now())));
         cloud.execute(() -> {
             String reply = null;
             Exception failure = null;
             try {
-                reply = transport.complete(service, sessionId, requestBinding, prompt, input);
+                if (gen != generation || !consentCurrent(requestBinding)) throw new InterruptedException();
+                reply = transport.complete(service, session, requestBinding, prompt, input);
             } catch (Exception error) {
                 failure = error;
             }
@@ -359,8 +419,11 @@ final class VisualSession {
             return;
         }
         if (error != null) {
+            if (error instanceof VisualGateway.SourceChanged) { abort("The screen changed. Ask again."); return; }
             if (error instanceof java.net.SocketTimeoutException) { fail("DeepSeek timed out. Try again."); return; }
-            if (error instanceof InterruptedException || error instanceof java.io.InterruptedIOException) return;
+            if (error instanceof InterruptedException || error instanceof java.io.InterruptedIOException) {
+                fail("DeepSeek was interrupted. Try again."); return;
+            }
             if (error instanceof SecurityException) { fail("Check your DeepSeek key."); return; }
             if (error instanceof GoGateway.Busy) { fail("DeepSeek is rate limited. Try again later."); return; }
             if (error instanceof org.json.JSONException) { invalid(gen, round, new VisualPlanner.Failure(VisualPlanner.Code.MALFORMED, "envelope")); return; }
@@ -396,7 +459,8 @@ final class VisualSession {
                 invalid(gen, round, failure);
                 return;
             }
-            handleToolReply(gen, round, tool, args);
+            if (tool.equals("draft")) handleToolReply(gen, round, tool, args);
+            else verifySource(gen, () -> handleToolReply(gen, round, tool, args));
             return;
         }
         invalid(gen, round, new VisualPlanner.Failure(VisualPlanner.Code.UNSUPPORTED, "tool"));
@@ -406,6 +470,7 @@ final class VisualSession {
         if (!isCurrent(gen)) return;
         ToolResult result = invokeTool("dismiss", Collections.<String, Object>emptyMap(), true);
         if (!result.ok()) { handleToolFailure(gen, round, "dismiss", result); return; }
+        clearContext();
         generation++;
         ui.removeCallbacks(choiceExpiry);
         resetTurnState(false);
@@ -606,9 +671,9 @@ final class VisualSession {
     private void startNavigateStep(int gen, NavigationOutcome nav) {
         if (!isCurrent(gen)) return;
         if (nav == null) { fail("I couldn’t open that app."); return; }
-        String signature = "navigate:" + nav.pkg + ":" + nav.page.toLowerCase(Locale.ROOT);
-        if (signature.equals(lastStepSignature)) { fail("That step already ran. Ask again."); return; }
-        lastStepSignature = signature;
+        if (!proof.reserve("navigate", nav.pkg, nav.page)) { fail("That step already ran. Ask again."); return; }
+        if (rounds >= MAX_ROUNDS || now() >= workDeadline) { fail("Step limit reached. Ask again."); return; }
+        if (!currentWindow() || !consentCurrent(binding)) { abort("The screen changed. Ask again."); return; }
         String active = ScreenCapture.activeWindow(service);
         boolean already = active.startsWith(nav.pkg + " / ");
         if (!already) {
@@ -619,125 +684,103 @@ final class VisualSession {
             try { service.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); }
             catch (RuntimeException failure) { fail("I couldn’t open " + nav.app + "."); return; }
             panel.sessionWorking(turnRequest, "Opening " + nav.app);
-            stepLog.add("opened " + nav.app + " (" + nav.page + ")");
-            awaitAppWindow(gen, nav.pkg, nav.app, 0);
+            awaitAppWindow(gen, nav, 0);
         } else {
-            stepLog.add("opened " + nav.app + " (" + nav.page + ")");
-            reobserveAndContinue(gen, nav.pkg, nav.app);
+            reobserveAndContinue(gen, nav, null);
         }
     }
 
-    private void awaitAppWindow(int gen, String pkg, String app, int attempt) {
+    private void awaitAppWindow(int gen, NavigationOutcome nav, int attempt) {
         if (!isCurrent(gen)) return;
-        String active;
-        try { active = ScreenCapture.activeWindow(service); }
-        catch (RuntimeException failure) { active = ""; }
-        if (active.startsWith(pkg + " / ")) { reobserveAndContinue(gen, pkg, app); return; }
-        if (attempt >= 22 || now() >= workDeadline) { fail("I couldn’t open " + app + "."); return; }
-        ui.postDelayed(() -> awaitAppWindow(gen, pkg, app, attempt + 1), 120);
+        if (!consentCurrent(binding)) { abort("Provider settings changed. Ask again."); return; }
+        String active = ScreenCapture.activeWindow(service);
+        if (active.startsWith(nav.pkg + " / ")) { reobserveAndContinue(gen, nav, null); return; }
+        if (attempt >= 22 || now() >= workDeadline) { fail("I couldn’t open " + nav.app + "."); return; }
+        ui.postDelayed(() -> awaitAppWindow(gen, nav, attempt + 1), 120);
     }
 
     private void startLookupStep(int gen, LookupOutcome lookup) {
         if (!isCurrent(gen)) return;
         if (lookup == null) { fail("I couldn’t search that screen."); return; }
-        String signature = "lookup:" + lookup.pkg + ":" + lookup.query.toLowerCase(Locale.ROOT);
-        if (signature.equals(lastStepSignature)) { fail("That step already ran. Ask again."); return; }
-        lastStepSignature = signature;
-        lastLookupMatches = lookup.matches;
-        stepLog.add("looked up " + lookup.query + " in " + lookup.app);
+        if (!proof.reserve("lookup", lookup.pkg, lookup.query)) { fail("That step already ran. Ask again."); return; }
         panel.sessionWorking(turnRequest, "Checking " + lookup.app);
-        reobserveAndContinue(gen, lookup.pkg, lookup.app);
+        reobserveAndContinue(gen, null, lookup);
     }
 
-    private void reobserveAndContinue(int gen, String expectPkg, String app) {
+    private void reobserveAndContinue(int gen, NavigationOutcome nav, LookupOutcome lookup) {
         if (!isCurrent(gen)) return;
-        final GoCredential.Binding requestBinding = binding;
-        if (requestBinding == null) { fail("Provider settings changed. Ask again."); return; }
+        final String pkg = nav == null ? lookup.pkg : nav.pkg;
+        final GoCredential.Binding bound = binding;
         final String turnId = "s" + gen + "-" + Long.toHexString(System.nanoTime());
         reads.execute(() -> {
-            String origin = "";
-            String unsafe = "unavailable";
-            ScreenCapture.Capture first = null, stable = null;
-            String firstDigest = null;
-            int lastFailureAttempt = -1;
-            for (int attempt = 0; attempt < 5; attempt++) {
+            ScreenFrame previous = null;
+            ScreenCapture.Capture result = ScreenCapture.fail("unstable");
+            for (int attempt = 0; attempt < 8; attempt++) {
                 if (attempt > 0) {
                     try { Thread.sleep(140); } catch (InterruptedException interrupted) { return; }
                 }
-                origin = "";
-                unsafe = "unavailable";
-                ScreenCapture.Capture captured = ScreenCapture.fail("unavailable");
-                try {
-                    origin = ScreenCapture.activeWindow(service);
-                    unsafe = origin.isEmpty() ? "no_window" : ScreenCapture.unsafeWindow(service, origin);
-                    if (!origin.isEmpty() && unsafe == null) {
-                        if (expectPkg == null || origin.startsWith(expectPkg + " / ")) {
-                            captured = ScreenCapture.capture(service, origin, turnId, requestBinding.provider,
-                                requestBinding.consentRevision, SystemClock.elapsedRealtime());
-                        } else {
-                            unsafe = "window_changed";
-                        }
-                    }
-                } catch (RuntimeException failure) {
-                    captured = ScreenCapture.fail("unavailable");
+                if (gen != generation) return;
+                if (!consentCurrent(bound)) { result = ScreenCapture.fail("provider"); break; }
+                String window = ScreenCapture.activeWindow(service);
+                if (window.isEmpty()) { previous = null; continue; }
+                if (!window.startsWith(pkg + " / ")) { result = ScreenCapture.fail("window_changed"); break; }
+                ScreenCapture.Capture current = ScreenCapture.capture(service, window, turnId,
+                    bound.provider, bound.consentRevision, now());
+                if (!current.ok()) {
+                    previous = null;
+                    result = current;
+                    if (!"empty_screen".equals(current.failure) && !"unavailable".equals(current.failure)) break;
+                    continue;
                 }
-                if (captured.ok()) {
-                    if (first == null) {
-                        first = captured;
-                        firstDigest = captured.frame.digest;
-                    } else if (captured.frame.digest.equals(firstDigest)) {
-                        stable = captured;
-                        break;
-                    } else {
-                        // The new app was still laying out; keep the newer tree and wait for a repeat.
-                        first = captured;
-                        firstDigest = captured.frame.digest;
-                    }
-                } else {
-                    lastFailureAttempt = attempt;
-                    if ("protected_prompt".equals(unsafe) || "locked".equals(unsafe)
-                        || "credentials".equals(captured.failure) || "payment".equals(captured.failure)
-                        || "otp".equals(captured.failure) || "login".equals(captured.failure))
-                        break;
-                }
+                // Require consecutive matching captures. Never fall back to a prior
+                // readable frame after a password prompt, app switch or unstable load.
+                if (ExecutionProof.stable(previous, current.frame)) { result = current; break; }
+                previous = current.frame;
+                result = ScreenCapture.fail("unstable");
             }
-            final ScreenCapture.Capture result = stable != null ? stable : first;
-            final String resolvedOrigin = origin;
-            final String resolvedUnsafe = unsafe;
-            final ScreenCapture.Capture finalCapture = result == null ? ScreenCapture.fail("unavailable") : result;
-            ui.post(() -> { if (isCurrent(gen)) onStepCaptured(gen, resolvedOrigin, resolvedUnsafe, finalCapture); });
+            final ScreenCapture.Capture stable = result;
+            ui.post(() -> onStepCaptured(gen, nav, lookup, stable));
         });
     }
 
-    private void onStepCaptured(int gen, String origin, String unsafe, ScreenCapture.Capture capture) {
+    private void onStepCaptured(int gen, NavigationOutcome nav, LookupOutcome lookup, ScreenCapture.Capture capture) {
         if (!isCurrent(gen)) return;
-        if (origin.isEmpty() || unsafe != null) {
-            if ("protected_prompt".equals(unsafe) || "locked".equals(unsafe))
-                fail("Unlock and finish any Android prompt first. Nothing was shared.");
-            else fail("The screen changed. Ask again.");
-            return;
-        }
+        if (!consentCurrent(binding)) { abort("Provider settings changed. Ask again."); return; }
         if (!capture.ok()) {
             String failure = capture.failure == null ? "" : capture.failure;
             if (failure.matches("protected_prompt|login|password_field|credentials|otp|payment|locked"))
-                fail("The next screen looks private. Nothing was shared.");
-            else if (failure.equals("empty_screen"))
-                fail("No readable labels on that screen.");
-            else fail("The screen changed. Ask again.");
+                abort("The next screen looks private. I stopped before sharing it.");
+            else if (failure.equals("empty_screen")) abort("No readable labels on that screen.");
+            else abort("The screen changed. Ask again.");
             return;
         }
-        originWindow = origin;
-        frame = capture.frame;
+        ScreenFrame fresh = capture.frame;
+        if (!fresh.window.equals(ScreenCapture.activeWindow(service))) { abort("The screen changed. Ask again."); return; }
+        if (lookup != null) {
+            if (!ExecutionProof.sameSource(frame, fresh)) { abort("The screen changed. Ask again."); return; }
+            lastLookupMatches = ExecutionProof.matches(fresh, lookup.query);
+            if (lastLookupMatches.isEmpty()) { abort("That item is no longer visible. Ask again."); return; }
+            stepLog.add("looked up " + lookup.query + " in " + lookup.app);
+        } else {
+            lastLookupMatches = Collections.emptyList();
+            stepLog.add(ExecutionProof.opened(nav.app, nav.page, fresh));
+        }
+        if (!sameSelectionSource(fresh)) clearSelection();
+        originWindow = fresh.window;
+        frame = fresh;
         screenBinding = capture.binding;
-        requestPending = false;
         sendRound(gen, null);
     }
 
     private void invalid(int gen, int round, VisualPlanner.Failure failure) {
         if (!isCurrent(gen)) return;
+        if ("ambiguous_duration".equals(failure.detail) || "ambiguous_time".equals(failure.detail)) {
+            fail(messageFor(failure));
+            return;
+        }
         // One correction is allowed for invalid model output and counts as a round.
-        if (round == 1 && rounds < MAX_ROUNDS && now() < workDeadline) {
-            sendRound(gen, failure.code + ":" + failure.detail);
+        if (rounds < MAX_ROUNDS && now() < workDeadline && proof.allowCorrection()) {
+            verifySource(gen, () -> sendRound(gen, failure.code + ":" + failure.detail));
             return;
         }
         fail(messageFor(failure));
@@ -746,6 +789,8 @@ final class VisualSession {
     private static String messageFor(VisualPlanner.Failure failure) {
         switch (failure.code) {
             case MISSING_EVIDENCE:
+                if (failure.detail.matches("ambiguous_duration|ambiguous_time"))
+                    return "I see more than one possible time. Which time or range should I use?";
                 if (failure.detail.contains("mixed_currency")) return "Those prices use different currencies, so I can’t compare them.";
                 if (failure.detail.contains("screen_frame")) return "I couldn’t read the screen. Try again.";
                 if (failure.detail.matches("missing_price|missing_volume|ambiguous_price|ambiguous_volume|invalid_price|invalid_volume"))
@@ -823,7 +868,8 @@ final class VisualSession {
 
     private void showValidated(final int gen, final VisualPlan plan) {
         if (!isCurrent(gen)) return;
-        if (!originWindow.equals(screenBinding == null ? "" : screenBinding.window)
+        if (!consentCurrent(binding) || !currentWindow()
+            || !originWindow.equals(screenBinding == null ? "" : screenBinding.window)
             || service.getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()) {
             fail("The screen changed. Ask again.");
             return;
@@ -845,6 +891,7 @@ final class VisualSession {
             return;
         }
         activePlan = plan;
+        working = false;
         requestPending = false;
         currentBasis = plan.compare() != null ? plan.compare().basis : "";
         panel.sessionCompact("");
@@ -910,6 +957,10 @@ final class VisualSession {
 
     private void confirmChoice(int gen, int index, String id, ScreenCapture.Recheck recheck) {
         if (!isCurrent(gen) || !awaitingChoice) return;
+        if (!consentCurrent(binding) || !currentWindow() || now() >= choiceDeadline) {
+            abort("The choices changed. Ask again.");
+            return;
+        }
         if (recheck.status == ScreenCapture.Status.STALE || recheck.status == ScreenCapture.Status.CONTENT_CHANGED) {
             awaitingChoice = false;
             abort("The choices moved. Ask again.");
@@ -933,6 +984,8 @@ final class VisualSession {
         selectedId = id;
         selectedLabel = choice.label;
         selectedEvidence = evidence;
+        selectedDigest = frame.digest;
+        selectionProvider = binding;
         previousRequest = turnRequest;
         contextUntil = now() + CONTEXT_TTL_MS;
         currentBasis = "";
@@ -944,6 +997,7 @@ final class VisualSession {
         if (!renderSurface(confirmation, frame, screenBinding)) {
             surface.dismiss();
             surfaceHidden = false;
+            clearSelection();
             panel.sessionIdle("I couldn’t confirm that choice.");
             return;
         }
@@ -961,37 +1015,19 @@ final class VisualSession {
         if (closed || text == null) return false;
         String t = text.trim();
         if (t.isEmpty()) return false;
+        stopSpeech();
         boolean shown = surface.isShown() || (surfaceHidden && activePlan != null);
         boolean stop = t.matches("(?i)^(stop|stop listening|cancel|cancel that|never ?mind|nevermind|abort|forget it)[.!]?$");
 
-        if (requestPending && stop) {
-            generation++;
-            cancelTransport();
-            ui.removeCallbacksAndMessages(null);
-            resetTurnState(false);
-            panel.sessionIdle("Stopped.");
-            return true;
-        }
-        if ((shown || awaitingChoice) && stop) {
-            generation++;
-            cancelTransport();
-            ui.removeCallbacksAndMessages(null);
-            surface.dismiss();
-            resetTurnState(false);
+        boolean dismiss = VisualPlanner.dismissCommand(t);
+        if (stop || dismiss) {
             clearContext();
-            panel.sessionIdle("Stopped.");
-            return true;
+            if (pending() || shown || awaitingChoice || activePlan != null) {
+                abort(stop ? "Stopped." : "");
+                return true;
+            }
         }
-        if ((shown || awaitingChoice || activePlan != null) && VisualPlanner.dismissCommand(t)) {
-            generation++;
-            ui.removeCallbacksAndMessages(null);
-            surface.dismiss();
-            resetTurnState(false);
-            clearContext();
-            panel.sessionIdle("");
-            return true;
-        }
-        if (VisualPlanner.offlineCommand(t)) {
+        if (VisualPlanner.offlineCommand(Hybrid.strip(t))) {
             generation++;
             cancelTransport();
             ui.removeCallbacksAndMessages(null);
@@ -999,13 +1035,15 @@ final class VisualSession {
             resetTurnState(false);
             clearContext();
             Hybrid.turnOff(service, false);
-            panel.sessionIdle("Offline mode. Nothing was uploaded.");
+            panel.sessionIdle("Offline mode. Cloud assistance is off.");
+            if (spoken) speak("Offline mode. Cloud assistance is off.");
             return true;
         }
         // Local basis switches are handled before retiring a displayed choice mapping.
         if (shown && activePlan != null && activePlan.compare() != null && activePlan.compare().money() && !requestPending) {
             String basis = VisualPlanner.requestedBasis(t);
             if (basis != null) {
+                spokenTurn = spoken;
                 startLocalRecompare(t, basis);
                 return true;
             }
@@ -1015,6 +1053,7 @@ final class VisualSession {
             int index = VisualPlanner.ordinal(t, count);
             if (index >= 0) {
                 VisualPlan.Choice choice = activePlan.question().choices.get(index);
+                spokenTurn = spoken;
                 onChoice(index, choice.id);
                 return true;
             }
@@ -1031,7 +1070,7 @@ final class VisualSession {
             surfaceHidden = false;
             resetTurnState(false);
         }
-        if (requestPending) {
+        if (pending()) {
             generation++;
             cancelTransport();
             ui.removeCallbacksAndMessages(null);
@@ -1052,6 +1091,7 @@ final class VisualSession {
         awaitingChoice = false;
         ui.removeCallbacks(choiceExpiry);
         final int gen = ++generation;
+        working = true;
         final VisualPlan current = activePlan;
         final ScreenFrame requestFrame = frame;
         final ScreenBinding requestBinding = screenBinding;
@@ -1096,6 +1136,7 @@ final class VisualSession {
             abort("I couldn’t update the comparison.");
             return;
         }
+        working = false;
         activePlan = updated;
         currentBasis = updated.compare() != null ? updated.compare().basis : basis;
         panel.sessionCompact("");
@@ -1133,7 +1174,11 @@ final class VisualSession {
             fail("The source changed. Draft stopped.");
             return;
         }
-        if (!selectedEvidence.isEmpty() && now() < contextUntil) {
+        if (!consentCurrent(binding) || !currentWindow()) { abort("The source changed. Draft stopped."); return; }
+        if (!selectedEvidence.isEmpty()) {
+            if (now() >= contextUntil || !sameSelectionSource(recheck.frame)) {
+                abort("The selection expired. Choose it again."); return;
+            }
             // The selected row must still be visible in the verified frame.
             ScreenFrame fresh = recheck.frame;
             boolean found = false;
@@ -1144,6 +1189,7 @@ final class VisualSession {
         screenBinding = recheck.binding;
         String email = firstEmail(request);
         String name = email == null ? recipientName(request) : "";
+        final boolean useVoice = spokenTurn;
         generation++;
         resetTurnState(false);
         surface.dismiss();
@@ -1154,7 +1200,7 @@ final class VisualSession {
         }
         if (!opened) {
             try {
-                DraftActivity.launchReview(service, name, subject, body);
+                DraftActivity.launchReview(service, name, subject, body, useVoice);
                 opened = true;
             } catch (RuntimeException failure) { opened = false; }
         }
@@ -1218,6 +1264,7 @@ final class VisualSession {
 
     private void dismissFromSurface() {
         if (closed) return;
+        cancelTransport();
         generation++;
         ui.removeCallbacks(choiceExpiry);
         surface.dismiss();
@@ -1228,11 +1275,16 @@ final class VisualSession {
 
     private void listenByVoice() {
         if (closed || panel == null) return;
-        if (tts != null) { try { tts.stop(); } catch (RuntimeException ignored) {} }
+        stopSpeech();
         panel.sessionListen();
     }
 
     private void resetTurnState(boolean keepChoice) {
+        stopSpeech();
+        working = false;
+        stepLog.clear();
+        lastLookupMatches = Collections.emptyList();
+        proof.reset();
         requestPending = false;
         awaitingChoice = false;
         surfaceHidden = false;
@@ -1250,16 +1302,22 @@ final class VisualSession {
         if (!keepChoice) { /* selection memory lives outside turn state */ }
     }
 
-    private void clearContext() {
+    private void clearSelection() {
+        selectedDigest = "";
+        selectionProvider = null;
         selectedEvidence = "";
         selectedLabel = "";
         selectedId = "";
         previousRequest = "";
         contextUntil = 0;
+    }
+
+    private void clearContext() {
+        clearSelection();
         currentBasis = "";
         stepLog.clear();
         lastLookupMatches = Collections.emptyList();
-        lastStepSignature = "";
+        proof.reset();
     }
 
     private void cancelTransport() {
@@ -1270,20 +1328,18 @@ final class VisualSession {
 
     /** Called when the user starts speaking again; cancels pending work but keeps a shown visual. */
     void cancelPendingForInterruption() {
-        if (closed || !requestPending) return;
+        if (closed || !pending()) return;
         generation++;
         cancelTransport();
-        requestPending = false;
-        ui.removeCallbacksAndMessages(null);
+        surface.dismiss();
+        resetTurnState(false);
     }
 
-    /** Cancel button in the working dock. Returns true when something was pending. */
+    /** Stop covers capture, navigation, verification and network work. */
     boolean cancelWorking() {
-        if (closed || !requestPending) return false;
-        generation++;
-        cancelTransport();
-        requestPending = false;
-        ui.removeCallbacksAndMessages(null);
+        if (closed || !pending()) return false;
+        cancelPendingForInterruption();
+        clearContext();
         return true;
     }
 
@@ -1344,9 +1400,9 @@ final class VisualSession {
     /** Rotation invalidates geometry and any pending callbacks; overlays are removed. */
     void onConfigurationChanged() {
         if (closed) return;
-        boolean involved = requestPending || awaitingChoice || surface.isShown() || activePlan != null || frame != null;
+        boolean involved = pending() || awaitingChoice || surface.isShown() || activePlan != null || frame != null;
         if (!involved) return;
-        boolean wasPending = requestPending;
+        boolean wasPending = pending();
         generation++;
         cancelTransport();
         ui.removeCallbacksAndMessages(null);
@@ -1358,7 +1414,9 @@ final class VisualSession {
 
     /** Settings changes or service shutdown: cancel everything and remove all overlays. */
     void stopSpeech() {
-        if (tts != null) { try { tts.stop(); } catch (RuntimeException ignored) {} }
+        speechGeneration = -1;
+        if (speaker != null) speaker.stop();
+        if (panel != null) panel.visualSpeechStopped();
     }
 
     void close() {
@@ -1372,10 +1430,10 @@ final class VisualSession {
         surface.dismiss();
         surfaceHidden = false;
         clearContext();
-        if (tts != null) {
-            try { tts.stop(); } catch (RuntimeException ignored) {}
-            try { tts.shutdown(); } catch (RuntimeException ignored) {}
-            tts = null;
+        stopSpeech();
+        if (speaker != null) {
+            speaker.close();
+            speaker = null;
         }
     }
 
@@ -1404,33 +1462,37 @@ final class VisualSession {
         return context;
     }
 
-    /** Concise locally computed summaries are spoken; failures are silent and never block. */
+    /** Speak one answer per turn, even when several marks and charts repeat the same evidence. */
     void speak(String text) {
-        if (closed || text == null) return;
-        String line = text.trim();
-        if (line.isEmpty() || line.length() > 400) line = line.isEmpty() ? "" : line.substring(0, 390) + "…";
-        if (line.isEmpty() || panel == null) return;
-        pendingSpeech = line;
-        try {
-            if (tts == null) {
-                tts = new TextToSpeech(service.getApplicationContext(), status -> ui.post(() -> {
-                    if (closed || tts == null) return;
-                    if (status == TextToSpeech.SUCCESS) {
-                        ttsReady = true;
-                        try { tts.setLanguage(Locale.US); } catch (RuntimeException ignored) {}
-                        if (pendingSpeech != null) speakNow(pendingSpeech);
-                    }
-                }));
-            } else if (ttsReady) {
-                speakNow(line);
-            }
-        } catch (RuntimeException | LinkageError unavailable) { /* speech is optional */ }
+        if (closed || panel == null || text == null) return;
+        stopSpeech();
+        if (activePlan != null && !spokenTurn) return;
+        speechGeneration = generation;
+        String line = VisualNarration.line(activePlan, text);
+        if (line.isEmpty() || Hybrid.sensitive(line)) {
+            finishSpeech();
+            return;
+        }
+        if (speaker == null) {
+            speaker = new BoardVoice(service, new BoardVoice.Listener() {
+                @Override public void started(String words) {
+                    if (isCurrent(speechGeneration) && spokenTurn && activePlan != null && surface.isShown())
+                        panel.visualSpeechStarted(words);
+                }
+                @Override public void finished(boolean success) {
+                    // Even a device without an installed English voice may continue a guided turn.
+                    finishSpeech();
+                }
+            });
+        }
+        speaker.say(line, null);
     }
 
-    private void speakNow(String line) {
-        if (closed || tts == null || line == null) return;
-        try {
-            tts.speak(line, TextToSpeech.QUEUE_FLUSH, null, "visual-" + System.nanoTime());
-        } catch (RuntimeException ignored) {}
+    private void finishSpeech() {
+        boolean resume = isCurrent(speechGeneration) && activePlan != null && surface.isShown()
+            && !requestPending && spokenTurn;
+        speechGeneration = -1;
+        if (resume) panel.visualSpeechFinished();
+        else panel.visualSpeechStopped();
     }
 }

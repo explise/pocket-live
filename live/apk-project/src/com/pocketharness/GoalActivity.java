@@ -12,16 +12,21 @@ import org.json.JSONObject;
 public class GoalActivity extends Activity {
     private LivePanel owner;
     private boolean requested,started;
-    private boolean ended;
+    static final int END_TALK=3;
+    private volatile boolean ended;
+    private boolean playback;
+    private int ticket;
     private Speech speech;
     private boolean valid(){
-        return !ended && owner!=null && owner==HarnessService.live && owner.voiceActivity==this && owner.wantsVoice();
+        return !ended && owner!=null && owner==HarnessService.live && owner.voiceActivity==this && owner.acceptsVoice(ticket,playback);
     }
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         overridePendingTransition(0,0);
         owner=HarnessService.live;
-        if(owner==null || !owner.wantsVoice() || owner.id!=getIntent().getLongExtra("session",-1) || owner.voiceActivity!=null){
+        playback=getIntent().getBooleanExtra("interrupt",false);
+        ticket=getIntent().getIntExtra("ticket",-1);
+        if(owner==null || !owner.acceptsVoice(ticket,playback) || owner.id!=getIntent().getLongExtra("session",-1) || owner.voiceActivity!=null){
             ended=true;finish();return;
         }
         owner.voiceActivity=this;
@@ -29,6 +34,14 @@ public class GoalActivity extends Activity {
         w.setBackgroundDrawableResource(android.R.color.transparent);
         w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         w.setWindowAnimations(0);
+        if(playback){
+            // Keep the current app focused and touchable while the visible Live card
+            // exposes the stop control. Do not steal screen evidence from the active app.
+            w.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+            setContentView(new View(this));
+            w.setLayout(1,1);
+            return;
+        }
         View backdrop=new View(this);
         backdrop.setOnClickListener(v -> complete("Voice paused"));
         backdrop.setContentDescription("Cancel dictation");
@@ -39,10 +52,16 @@ public class GoalActivity extends Activity {
         super.onResume();
         if(!valid() || started) return;
         if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+            if(playback){endControl(PlaybackCommands.NONE);return;}
             if(!requested){requested=true;requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},4);}
             return;
         }
         started=true;
+        if(playback){
+            boolean avoidMute=getIntent().getBooleanExtra("avoidMute",false);
+            Offline.AUDIO.execute(()->watchPlayback(avoidMute));
+            return;
+        }
         speech=new Speech(this,new Speech.Listener(){
             public void partial(String s){if(valid())owner.transcript(s);}
             public void status(String s){if(valid())owner.voiceStatus(s);}
@@ -56,6 +75,53 @@ public class GoalActivity extends Activity {
         });
         speech.start();
     }
+    // A small, closed grammar runs only during opted-in playback. Never route
+    // playback audio to full transcription, a tool or a provider.
+    private static final String CONTROLS="[\"stop speaking\",\"stop listening\",\"stop sharing\","
+        +"\"go offline\",\"stop\",\"don't stop speaking\",\"do not stop speaking\","
+        +"\"stop sign\",\"start speaking\",\"[unk]\"]";
+    private void watchPlayback(boolean avoidMute){
+        if(ended)return;
+        AudioRecord input=null;
+        android.media.audiofx.AcousticEchoCanceler echo=null;
+        int command=PlaybackCommands.NONE;
+        try(Recognizer recognizer=new Recognizer(Offline.speech(getApplicationContext()),16000,CONTROLS)){
+            if(ended)return;
+            int min=AudioRecord.getMinBufferSize(16000,AudioFormat.CHANNEL_IN_MONO,AudioFormat.ENCODING_PCM_16BIT);
+            input=new AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION,16000,AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,Math.max(min,32000));
+            if(android.media.audiofx.AcousticEchoCanceler.isAvailable()){
+                echo=android.media.audiofx.AcousticEchoCanceler.create(input.getAudioSessionId());
+                if(echo!=null)echo.setEnabled(true);
+            }
+            if(ended)return;
+            input.startRecording();
+            short[] chunk=new short[800];
+            long deadline=SystemClock.elapsedRealtime()+15000;
+            while(!ended && SystemClock.elapsedRealtime()<deadline){
+                int n=input.read(chunk,0,chunk.length);
+                if(n<=0 || ended)break;
+                boolean boundary=recognizer.acceptWaveForm(chunk,n);
+                String words=new JSONObject(boundary?recognizer.getResult():recognizer.getPartialResult())
+                    .optString(boundary?"text":"partial","").trim();
+                if("stop sharing".equals(words) || "go offline".equals(words))command=PlaybackCommands.OFFLINE;
+                else if(!avoidMute && "stop speaking".equals(words))command=PlaybackCommands.MUTE;
+                else if("stop listening".equals(words) || boundary && "stop".equals(words))command=END_TALK;
+                if(command!=PlaybackCommands.NONE)break;
+            }
+        }catch(Exception|LinkageError unavailable){ /* TTS completion can still resume listening. */ }
+        finally{
+            if(echo!=null)echo.release();
+            if(input!=null)input.release();
+        }
+        int result=command;
+        runOnUiThread(()->endControl(result));
+    }
+    private void endControl(int command){
+        if(!valid())return;
+        endVoice();
+        owner.interruptPlayback(command);
+    }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] result){
         super.onRequestPermissionsResult(code,permissions,result);
         if(code==4 && (result.length==0 || result[0]!=PackageManager.PERMISSION_GRANTED)) complete("Microphone off · Tap to type");
@@ -68,7 +134,10 @@ public class GoalActivity extends Activity {
         if(owner!=null && owner.voiceActivity==this) owner.voiceActivity=null;
         finish();overridePendingTransition(0,0);
     }
-    private void complete(String reason){ if(valid()){endVoice();owner.voiceDone(reason);} }
+    private void complete(String reason){
+        if(playback){endControl(PlaybackCommands.NONE);return;}
+        if(valid()){endVoice();owner.voiceDone(reason);}
+    }
     @Override protected void onStop(){ if(started) complete("Voice paused");super.onStop(); }
     @Override protected void onDestroy(){ complete("Voice paused");super.onDestroy(); }
 }

@@ -75,8 +75,7 @@ final class LivePanel {
             dictating=true;words="";
             int attempt=retries;
             try{
-                service.startActivity(new Intent(service,GoalActivity.class).putExtra("session",id)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_NO_ANIMATION));
+                service.startActivity(microphoneIntent());
                 ui.postDelayed(()->{
                     if(current() && dictating && retries==attempt){stopVoice();failed();}
                 },15000);
@@ -148,8 +147,7 @@ final class LivePanel {
         MarkedChoices panel=marked;
         ordinalWords="";dictating=true;panel.listening(true);
         try{
-            service.startActivity(new Intent(service,GoalActivity.class).putExtra("session",id)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+            service.startActivity(microphoneIntent());
             ui.postDelayed(()->{if(marked==panel && dictating){stopVoice();panel.listening(false);}},15000);
         }catch(RuntimeException e){stopVoice();panel.listening(false);}
     }
@@ -161,7 +159,7 @@ final class LivePanel {
         replyView=null;
     }
     private void present(LiveReply reply){
-        endTalk();
+        if(conversation.active() && !sameConversationWindow())endTalk();
         reset();
         pending.clear();
         compact=false;
@@ -190,10 +188,27 @@ final class LivePanel {
         replyView.animate().alpha(1f).setDuration(130).start();
         replyView.announceForAccessibility(reply.title+" "+reply.body);
         ui.postDelayed(shrink,45000);
+        if(conversation.active()){
+            if(reply.topic.matches("Battery|Alarm|Timer|Playback|Quick start"))sayLocal(reply.title);
+            else scheduleFollowUp(1900);
+        }
     }
-    private int remainingTurns;
-    private boolean guided;
-    private String voiceWindow="";
+    private final LiveRules.Conversation conversation=new LiveRules.Conversation();
+    private int voiceTicket;
+    private boolean interruptOnly;
+    private String capturedWindow="";
+    private BoardVoice localVoice;
+    private final Runnable expireTalk=()->{
+        if(!conversation.active())return;
+        boolean listening=this.dictating;
+        endTalk();
+        if(listening){
+            stopVoice();
+            fieldText("");
+            compose(false,"Conversation ended");
+            this.visualSession.onInputCancelled();
+        }
+    };
     private List<Node> preview=Collections.emptyList();
     private void stageVoice(int token) {
         String target=window();
@@ -225,32 +240,103 @@ final class LivePanel {
         if (found!=null && !LiveRules.manual(found.label)) marker.show(found,true);
     }
     private final Runnable previewLater=this::previewVoice;
-    private final Runnable nextTurn=() -> resumeTalk();
+    private final Runnable nextTurn=this::resumeTalk;
+    private boolean locked(){return service.getSystemService(KeyguardManager.class).isKeyguardLocked();}
+    private boolean sameConversationWindow(){
+        return conversation.valid(window(),locked(),SystemClock.elapsedRealtime());
+    }
+    private boolean beginTalk(String origin,boolean continuous){
+        endTalk();
+        if(!conversation.start(origin,continuous,locked(),SystemClock.elapsedRealtime()))return false;
+        ui.postDelayed(expireTalk,LiveRules.Conversation.MAX_MS);
+        return true;
+    }
     private void endTalk() {
         ui.removeCallbacks(nextTurn);
-        remainingTurns=0;
-        guided=false;
+        ui.removeCallbacks(expireTalk);
+        conversation.clear();
+        stopLocalSpeech();
+        releaseInterruptMic();
     }
     private void resumeTalk() {
-        if (HarnessService.live!=this || !guided || editing || dictating) return;
-        if (!voiceWindow.equals(window())) {
-            idle("");
-            return;
-        }
+        if(HarnessService.live!=this || !conversation.active() || editing || dictating)return;
+        if(!sameConversationWindow()){endTalk();return;}
         startVoice();
     }
-    private void completed(String response) {
-        boolean again=guided && remainingTurns>0 && !voiceWindow.isEmpty() && voiceWindow.equals(window());
-        int left=remainingTurns;
-        idle(response);
-        if (again) {
-            compact=false;
-            guided=true;
-            remainingTurns=left-1;
-            status("Follow-up mic in a moment · × to stop");
+    private void scheduleFollowUp(long delay){
+        if(!conversation.active() || editing || dictating || HarnessService.live!=this)return;
+        if(!conversation.advance(window(),locked(),SystemClock.elapsedRealtime())){endTalk();return;}
+        ui.removeCallbacks(nextTurn);
+        ui.postDelayed(nextTurn,delay);
+    }
+    private void stopLocalSpeech(){
+        if(localVoice!=null){localVoice.close();localVoice=null;}
+    }
+    private void sayLocal(String line){
+        stopLocalSpeech();
+        localVoice=new BoardVoice(service,new BoardVoice.Listener(){
+            @Override public void started(String words){visualSpeechStarted(words);}
+            @Override public void finished(boolean ok){
+                stopLocalSpeech();
+                releaseInterruptMic();
+                scheduleFollowUp(ok?350:1100);
+            }
+        });
+        localVoice.say(line,null);
+    }
+    // Android requires a visible microphone owner. During playback only local
+    // control words are decoded. This path cannot dispatch a command or upload audio.
+    void visualSpeechStarted(String text){
+        if(!conversation.active() || editing || dictating || interruptOnly
+                || HarnessService.live!=this || !sameConversationWindow()
+                || service.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED)return;
+        ui.removeCallbacks(nextTurn);
+        interruptOnly=true;
+        try{
+            status("Listening for “stop speaking”");
             layout();
-            ui.postDelayed(nextTurn,response.isEmpty()?900:2600);
-        }
+            service.startActivity(microphoneIntent().putExtra("interrupt",true)
+                .putExtra("avoidMute",text.toLowerCase(Locale.ROOT).contains("stop speaking")));
+        }catch(RuntimeException unavailable){releaseInterruptMic();}
+    }
+    private void releaseInterruptMic(){
+        if(!interruptOnly)return;
+        interruptOnly=false;
+        voiceTicket++;
+        if(voiceActivity!=null)voiceActivity.endVoice();
+        status("");
+        layout();
+    }
+    void visualSpeechStopped(){
+        releaseInterruptMic();
+        ui.removeCallbacks(nextTurn);
+    }
+    void visualSpeechFinished(){
+        releaseInterruptMic();
+        scheduleFollowUp(350);
+    }
+    void interruptPlayback(int command){
+        if(!interruptOnly)return;
+        releaseInterruptMic();
+        if(command==PlaybackCommands.NONE)return;
+        stopLocalSpeech();
+        visualSession.stopSpeech();
+        if(command==PlaybackCommands.OFFLINE){
+            endTalk();
+            visualSession.beginUtterance("go offline",true);
+        }else if(command==GoalActivity.END_TALK){
+            endTalk();
+            if(!visualSession.beginUtterance("stop",true))idle("");
+        }else scheduleFollowUp(350);
+    }
+    private void completed(String response) {
+        if(!conversation.active()){idle(response);return;}
+        reset();
+        pending.clear();
+        forgetQuestion();
+        if(response.isEmpty()){goal=null;compose(false,"");}
+        else result(response);
+        scheduleFollowUp(response.isEmpty()?450:1450);
     }
     private String pointing="";
     private void keepContext() {
@@ -354,11 +440,7 @@ final class LivePanel {
         });
         mic.setOnLongClickListener(v -> {
             if (dictating || editing || !compact) return false;
-            voiceWindow=window();
-            if (voiceWindow.isEmpty() || LiveRules.systemPrompt(voiceWindow)) return false;
-            endTalk();
-            guided=true;
-            remainingTurns=2;
+            if(!beginTalk(window(),false))return false;
             startVoice();
             return true;
         });
@@ -459,6 +541,8 @@ final class LivePanel {
         service.registerReceiver(lock,new IntentFilter(Intent.ACTION_SCREEN_OFF));
     }
     private void stopVoice() {
+        releaseInterruptMic();
+        voiceTicket++;
         dictating=false;
         if (voiceActivity!=null) voiceActivity.endVoice();
     }
@@ -474,6 +558,7 @@ final class LivePanel {
         lp.flags&=~LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
     }
     void close() {
+        endTalk();
         if(visualSession!=null)visualSession.close();
         reset();
         marker.clear();
@@ -607,17 +692,27 @@ final class LivePanel {
         compose(false,"");
         if(visualSession!=null)visualSession.onInputCancelled();
     }
+    private Intent microphoneIntent(){
+        return new Intent(service,GoalActivity.class).putExtra("session",id).putExtra("ticket",++voiceTicket)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_NO_ANIMATION);
+    }
+    boolean acceptsVoice(int ticket,boolean playback){
+        return ticket==voiceTicket && (playback?interruptOnly:dictating) && !locked();
+    }
     private void startVoice() {
+        if(locked() || dictating)return;
+        stopLocalSpeech();
+        releaseInterruptMic();
         if(visualSession!=null){visualSession.cancelPendingForInterruption();visualSession.stopSpeech();visualSession.hideForInput();}
         int token=reset();
         defocus();
+        capturedWindow=window();
         stageVoice(token);
         voicePrefix=field.command();
         dictating=true;
-        compose(false,guided?"Voice follow-ups · Starting…":"Starting microphone…");
+        compose(false,conversation.active()?"Voice follow-ups · Starting…":"Starting microphone…");
         try {
-            service.startActivity(new Intent(service,GoalActivity.class)
-                .putExtra("session",id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+            service.startActivity(microphoneIntent());
             ui.postDelayed(() -> {
                 if (rules.current(token) && dictating && voiceActivity==null) voiceDone("Voice unavailable · Tap to type");
             },3000);
@@ -641,7 +736,9 @@ final class LivePanel {
     }
     void voiceStatus(String s) {
         if(turn!=null && dictating){turn.panel.cue("Listening · “"+turn.decision.phrase+"” or “cancel”");return;}
-        if (dictating) status(guided?"Voice "+(3-remainingTurns)+" of 3 · "+s:s); }
+        if (dictating) status(conversation.continuous()?"Listening · Say “stop” to finish":
+                conversation.active()?"Voice "+conversation.turn()+" of 3 · "+s:s);
+    }
     void voiceDone(String s) {
         if(turn!=null){dictating=false;turn.failed();return;}
         if(marked!=null){dictating=false;marked.listening(false);return;}
@@ -649,10 +746,18 @@ final class LivePanel {
         endTalk();
         dictating=false;
         compose(false,s);
+        visualSession.onInputCancelled();
     }
     void voiceFinal() {
         if (!dictating || HarnessService.live!=this) return;
         dictating=false;
+        String words=turn!=null?turn.words:marked!=null?ordinalWords:field.command();
+        if(VisualPlanner.offlineCommand(Hybrid.strip(words))){
+            endTalk();
+            fieldText("");
+            visualSession.beginUtterance(words,true);
+            return;
+        }
         if(turn!=null){turn.finish();return;}
         if(marked!=null){
             MarkedChoices panel=marked;
@@ -663,9 +768,36 @@ final class LivePanel {
             ui.postDelayed(()->{if(marked==panel && !dictating)panel.choose.select(selected);},350);
             return;
         }
-        if (LiveRules.endTalk(field.command())) {
+        if(LiveRules.endTalk(words)){
+            endTalk();
             fieldText("");
-            idle("");
+            if(!visualSession.beginUtterance("stop",true))idle("");
+            return;
+        }
+        // The transparent recorder may still be Android's active window when
+        // finish() returns. Wait for the original app before routing any text.
+        settleTranscript(voiceTicket,0);
+    }
+    private void settleTranscript(int ticket,int attempt){
+        if(ticket!=voiceTicket || HarnessService.live!=this || dictating || editing)return;
+        String target=window();
+        if(!locked() && attempt<8 && (target.isEmpty() ||
+                target.startsWith(service.getPackageName()+" / ") && !target.equals(capturedWindow))){
+            ui.postDelayed(()->settleTranscript(ticket,attempt+1),75);
+            return;
+        }
+        boolean start=LiveRules.startTalk(field.command());
+        if(locked() || LiveRules.systemPrompt(target) || (!capturedWindow.isEmpty() && !target.equals(capturedWindow))
+                || (conversation.active() && !sameConversationWindow())){
+            fieldText("");
+            idle("Screen changed. Voice paused.");
+            return;
+        }
+        if(start){
+            fieldText("");
+            if(!beginTalk(target,true)){idle("Switch to an unlocked app first.");return;}
+            compose(false,"Conversation on · Say “stop” to finish");
+            ui.postDelayed(nextTurn,300);
             return;
         }
         submit(true);
@@ -748,6 +880,7 @@ final class LivePanel {
     }
     private void idle(String text) {
         endTalk();
+        stopVoice();
         reset();
         pending.clear();
         forgetQuestion();
@@ -776,7 +909,7 @@ final class LivePanel {
             ui.postDelayed(() -> dispatchPhone(command,token,retry+1),65);
             return;
         }
-        if(target.isEmpty() || LiveRules.systemPrompt(target) || (guided && !target.equals(voiceWindow))){
+        if(target.isEmpty() || LiveRules.systemPrompt(target) || (conversation.active() && !sameConversationWindow())){
             idle("Switch to an unlocked app first.");
             return;
         }
@@ -791,14 +924,17 @@ final class LivePanel {
         if(visualSession!=null)visualSession.onConfigurationChanged();
         layout();
     }
-    void onScreenEvent(){ if(visualSession!=null)visualSession.onScreenEvent(); }
-    int sessionPrepare(){ int token=reset(); pending.clear(); forgetQuestion(); endTalk(); stopVoice(); defocus(); fieldText(""); return token; }
+    void onScreenEvent(){
+        if(conversation.active() && !dictating && !sameConversationWindow())endTalk();
+        if(visualSession!=null)visualSession.onScreenEvent();
+    }
+    int sessionPrepare(boolean spoken){ int token=reset(); pending.clear(); forgetQuestion(); if(!spoken)endTalk(); stopVoice(); defocus(); fieldText(""); return token; }
     void sessionWorking(String title,String phase){ goal=title; working(phase); }
     void sessionIdle(String text){ idle(text); }
     void sessionPresent(LiveReply reply){ present(reply); }
-    void sessionCompact(String note){ endTalk(); compose(false,note==null?"":note); }
+    void sessionCompact(String note){ compose(false,note==null?"":note); }
     void sessionHint(String note){ status(note==null?"":note); }
-    void sessionListen(){ startVoice(); }
+    void sessionListen(){ if(conversation.active() && !sameConversationWindow())endTalk();startVoice(); }
     void sessionNavigate(String request,ScreenGoal task,boolean spoken,String origin,String sessionId){
         task.spoken=spoken; if(task.openResult)task.plannerSession=sessionId;
         try{
@@ -815,6 +951,13 @@ final class LivePanel {
     /** Routes a decoded voice transcript through the same path as voiceFinal -> submit(true). */
     void testVoiceTurn(String transcript){
         if(dictating){ fieldText(transcript); return; }
+        if(LiveRules.startTalk(transcript) || LiveRules.endTalk(transcript)){
+            capturedWindow=window();
+            fieldText(transcript);
+            dictating=true;
+            voiceFinal();
+            return;
+        }
         fieldText(transcript); submit(true);
     }
     void testTypedTurn(String text){
@@ -1667,7 +1810,9 @@ final class LivePanel {
         },plan).start();
     }
     private void begin(String text,boolean spoken) {
+        if(!spoken)endTalk();
         if(visualSession.beginUtterance(text,spoken)) return;
+        if(BoardActivity.reviewNotes(service,text,null,spoken)){idle("");return;}
         if(visualSession.routeEarly(text,spoken)) return;
         MarkorFlow.cancel();
         if(MarkorFlow.start(service,text))return;
@@ -1789,7 +1934,7 @@ final class LivePanel {
             return;
         }
         if(LiveRules.systemPrompt(target)) {idle("Finish this Android prompt yourself.");return;}
-        if (guided && !target.equals(voiceWindow)) { idle("App changed. Voice paused."); return; }
+        if (conversation.active() && !sameConversationWindow()) { idle("App changed. Voice paused."); return; }
         context.enter(target,SystemClock.elapsedRealtime());
         switch(action.kind){
             case "recall": completed(context.recall(action.arg)); return;
@@ -1835,7 +1980,7 @@ final class LivePanel {
             String answer=labels.isEmpty()?"No labeled buttons here.":android.text.TextUtils.join(" · ",labels);
             context.answered(goal,answer,SystemClock.elapsedRealtime());
             keepContext();
-            if(!guided && pending.isEmpty() && !labels.isEmpty()){
+            if(!conversation.active() && pending.isEmpty() && !labels.isEmpty()){
                 List<String> chips=new ArrayList<>();
                 for(String name:labels){
                     if(name.length()<=50 && !LiveRules.manual(name) && !LiveRules.cancelled(name)
