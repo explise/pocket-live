@@ -56,6 +56,8 @@ final class GoGateway {
         if(excerpt==null && !recent.isEmpty())input.put("recent",new JSONArray(recent));
         if(excerpt!=null)input.put("evidence",new JSONArray().put(excerpt));
         String prompt=read(ctx.getAssets().open(excerpt==null?"planner.txt":"writer.txt"),16384);
+        if(!recent.isEmpty() && RecentTurns.correction(goal))
+            prompt+="\nThis is a follow-up correction. Return only the answer tool. Do not act.";
         return complete(session,prompt,input,ctx);
     }
     SketchQuery explain(Context ctx,String session,Sketch graph,SketchQuery selection,String question)throws Exception{

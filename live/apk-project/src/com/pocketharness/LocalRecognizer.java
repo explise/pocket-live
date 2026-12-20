@@ -98,8 +98,9 @@ final class LocalRecognizer implements RecognitionListener, RecognitionSupportCa
         if(!started || (!ready && (error==SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
                 error==SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
                 error==SpeechRecognizer.ERROR_SERVER_DISCONNECTED))){unsupported();return;}
-        if(error==SpeechRecognizer.ERROR_NO_MATCH || error==SpeechRecognizer.ERROR_SPEECH_TIMEOUT)
-            fail("I missed that. Try again.");
+        if(ready && !finishing && (error==SpeechRecognizer.ERROR_NO_MATCH || error==SpeechRecognizer.ERROR_SPEECH_TIMEOUT)){
+            close();listener.silence("I missed that. Try again.");
+        }
         else fail("Microphone unavailable. Try again.");
     }
     @Override public void onReadyForSpeech(Bundle params){
@@ -122,7 +123,7 @@ final class LocalRecognizer implements RecognitionListener, RecognitionSupportCa
         if(!usable()){fail("Voice paused");return;}
         String text=transcript(results);
         close();
-        if(text.isEmpty())listener.failed("I missed that. Try again.");
+        if(text.isEmpty())listener.silence("I missed that. Try again.");
         else listener.done(text);
     }
     @Override public void onRmsChanged(float level){}

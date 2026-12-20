@@ -10,6 +10,7 @@ final class Speech {
         void status(String s);
         void done(String s);
         void failed(String s);
+        default void silence(String s){failed(s);}
     }
     private final Activity activity;
     private final Listener listener;
@@ -96,7 +97,7 @@ final class Speech {
             activity.runOnUiThread(() -> {
                 if(ended)return;
                 if(MicAvailability.busy(activity,null)){complete("Voice paused");return;}
-                if(text.isEmpty()){complete("No speech detected · Tap to type");return;}
+                if(text.isEmpty()){listener.silence("No speech detected · Tap to type");return;}
                 listener.done(text);
             });
         }finally{

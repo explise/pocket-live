@@ -34,7 +34,7 @@ public class GoalActivity extends Activity {
         w.setBackgroundDrawableResource(android.R.color.transparent);
         w.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         w.setWindowAnimations(0);
-        if(playback){
+        if(playback || owner.handsFree()){
             // Keep the current app focused and touchable while the visible Live card
             // exposes the stop control. Do not steal screen evidence from the active app.
             w.addFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
@@ -64,7 +64,20 @@ public class GoalActivity extends Activity {
             Offline.AUDIO.execute(()->watchPlayback(avoidMute));
             return;
         }
+        listen();
+    }
+    private void listen(){
+        if(!valid() || MicAvailability.busy(this,null)){interrupt("Voice paused");return;}
         speech=new Speech(this,new Speech.Listener(){
+            public void silence(String reason){
+                if(!valid())return;
+                if(!owner.waitForSpeech()){complete(reason);return;}
+                speech.cancel();
+                getWindow().getDecorView().postDelayed(()->{
+                    if(valid() && owner.waitForSpeech())listen();
+                    else if(valid())interrupt("Voice paused");
+                },350);
+            }
             public void partial(String s){if(valid())owner.transcript(s);}
             public void status(String s){if(valid())owner.voiceStatus(s);}
             public void failed(String s){complete(s);}

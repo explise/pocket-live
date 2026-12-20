@@ -182,7 +182,10 @@ final class Hybrid {
     final ScreenGoal task;
     final boolean draft;
     Hybrid(String request,String json,boolean writing)throws JSONException {
-        if(!allowed(request))throw new JSONException("request");
+        this(request,json,writing,false);
+    }
+    Hybrid(String request,String json,boolean writing,boolean answerOnly)throws JSONException {
+        if(!allowed(request) && !(answerOnly && RecentTurns.correction(request)))throw new JSONException("request");
         JSONObject o=parse(json);
         String tool=field(o,"tool",12);
         draft=tool.equals("draft");
@@ -190,6 +193,7 @@ final class Hybrid {
         if(tool.equals("answer")){
             task=null;title="DeepSeek";body=field(o,"text",1600);return;
         }
+        if(answerOnly)throw new JSONException("answer required");
         if(draft && request.matches("(?i).*\\b(write|draft|compose|reply|email)\\b.*")){
             task=null;title=field(o,"subject",120);body=field(o,"body",1800);
             if(title.matches("(?s).*\\p{C}.*"))throw new JSONException("subject");

@@ -499,6 +499,13 @@ public class MainActivity extends Activity {
         }
         hideKeyboard();response.setText("Starting microphone…");
         if(speech!=null || !active)return;
+        if(HarnessService.isEnabled() && input.command().isEmpty()){
+            if(HarnessService.live==null)HarnessService.startLive();
+            if(HarnessService.live!=null){
+                response.setText("Hands-free · Say “stop” to finish");
+                HarnessService.live.startHandsFree();return;
+            }
+        }
         speech=new Speech(this,new Speech.Listener(){
             public void partial(String s){input.replace(s);}
             public void status(String s){response.setText(s+" · Back to cancel");}

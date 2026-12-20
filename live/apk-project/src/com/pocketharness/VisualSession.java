@@ -204,6 +204,9 @@ final class VisualSession {
         // A narrow read-only request may be phrased as a question rather than an action.
         if (text.matches("(?i)^how (?:do|can) i get past this page[?!.]?$"))
             text = "Explain this screen and point out the available next steps.";
+        if (RecentTurns.correction(text) && panel.continuingChat(text)) {
+            panel.legacyCloud(text,spoken);return;
+        }
         if (!Hybrid.allowed(text)) {
             panel.sessionIdle("Rephrase without private codes or conflicting instructions.");
             return;

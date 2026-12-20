@@ -45,7 +45,7 @@ final class AppAgent {
     private void finish(String message){
         if(cancelled)return;
         cancel();
-        panel.sessionIdle(message);
+        panel.taskFinished(pkg,message);
     }
 
     private boolean current(){
@@ -75,6 +75,7 @@ final class AppAgent {
             if(pkg==null || pkg.equals(service.getPackageName()) || pkg.matches("(?i).*(bank|wallet|payment|password|authenticator|systemui|permissioncontroller).*")){
                 finish("I couldn’t find a suitable app.");return;
             }
+            panel.expectVoiceApp(pkg);
             panel.sessionWorking(goal.request,"Opening "+goal.app);
             if(!pkg.equals(ScreenCapture.packageOf(ScreenCapture.activeWindow(service)))){
                 Intent launch=service.getPackageManager().getLaunchIntentForPackage(pkg);

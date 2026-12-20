@@ -26,7 +26,7 @@ final class LivePanel {
     private String takePictureContext(String text){
         boolean same=SystemClock.elapsedRealtime()<imageUntil && imageSource.equals(window());
         imageUntil=0;
-        return same && text.matches("(?i)(?:please )?(?:click|tap|open|select)(?: on)? (?:the )?(?:first|second|third|fourth|fifth|last|[1-9](?:st|nd|rd|th)?) one[.!?]?")?imageDigest:"";
+        return same && !RecentTurns.pictureReference(text).isEmpty()?imageDigest:"";
     }
     final RecentTurns recent=new RecentTurns();
     String conversationScope(GoCredential.Binding b,String window){
@@ -222,7 +222,9 @@ final class LivePanel {
         ui.postDelayed(shrink,45000);
         if(conversation.active()){
             if(reply.topic.matches("Battery|Alarm|Timer|Playback|Quick start"))sayLocal(reply.title);
-            else scheduleFollowUp(1900);
+            else if(reply.topic.equals("DeepSeek") && !Hybrid.sensitive(reply.body) && reply.body.length()<=280)
+                sayLocal(reply.body);
+            else scheduleFollowUp(700);
         }
     }
     private final LiveRules.Conversation conversation=new LiveRules.Conversation();
@@ -274,6 +276,40 @@ final class LivePanel {
     private final Runnable previewLater=this::previewVoice;
     private final Runnable nextTurn=this::resumeTalk;
     private boolean locked(){return service.getSystemService(KeyguardManager.class).isKeyguardLocked();}
+    private String handoff="", priorScope="";
+    boolean handsFree(){return conversation.continuous();}
+    boolean waitForSpeech(){
+        return handsFree() && dictating && field.command().isEmpty() && sameConversationWindow()
+            && turn==null && marked==null;
+    }
+    void startHandsFree(){
+        if(dictating || locked())return;
+        if(!editing && field.command().isEmpty() && !answering())beginTalk(window(),true);
+        startVoice();
+    }
+    void expectVoiceApp(String pkg){
+        if(handsFree() && pkg!=null){
+            handoff=pkg;
+            priorScope=conversationScope(GoCredential.binding(Hybrid.prefs(service)),window());
+        }
+    }
+    private boolean arrive(String target){
+        if(handoff.isEmpty())return sameConversationWindow();
+        String pkg=handoff;handoff="";
+        if(!conversation.transfer(pkg,target,locked(),SystemClock.elapsedRealtime())){endTalk();return false;}
+        GoCredential.Binding binding=GoCredential.binding(Hybrid.prefs(service));
+        String destination=conversationScope(binding,target);
+        if(binding!=null && priorScope.startsWith(binding.provider+"/"+binding.consentRevision+"/"))
+            recent.transfer(priorScope,destination,SystemClock.elapsedRealtime());
+        else recent.clear();
+        priorScope="";
+        return true;
+    }
+    void taskFinished(String pkg,String message){
+        if(handsFree() && pkg!=null && pkg.equals(ScreenCapture.packageOf(window())) && arrive(window()))
+            completed(message);
+        else idle(message);
+    }
     private boolean sameConversationWindow(){
         return conversation.valid(window(),locked(),SystemClock.elapsedRealtime());
     }
@@ -287,6 +323,7 @@ final class LivePanel {
         if(!dictating)captureLease.cancel();
         ui.removeCallbacks(nextTurn);
         ui.removeCallbacks(expireTalk);
+        handoff=priorScope="";
         conversation.clear();
         stopLocalSpeech();
         releaseInterruptMic();
@@ -469,9 +506,9 @@ final class LivePanel {
         mic.setColorFilter(LiveStyle.INK);
 
         mic.setOnClickListener(v -> {
-            endTalk();
+            if(dictating && handsFree()){collapse();return;}
             if (dictating) { if (voiceActivity!=null) voiceActivity.finishSpeech(); else collapse(); }
-            else startVoice();
+            else startHandsFree();
         });
         mic.setOnLongClickListener(v -> {
             if (dictating || editing || !compact) return false;
@@ -562,7 +599,7 @@ final class LivePanel {
             send.animate().scaleX(1).scaleY(1).setDuration(130).start();
         }
         send.setVisibility(ready?View.VISIBLE:View.GONE);
-        mic.setContentDescription(dictating?"Finish dictation":"Dictate command. Hold for up to three turns.");
+        mic.setContentDescription(dictating?(handsFree()?"Stop listening":"Finish dictation"):"Start hands-free conversation");
         mic.setBackground(ready?style.surface(Color.TRANSPARENT,24):style.accent());
         mic.setColorFilter(ready?Color.WHITE:LiveStyle.INK);
     }
@@ -757,7 +794,9 @@ final class LivePanel {
             questionTurn++;
             if(!appAgent.sameSource()){idle("Screen changed. Task stopped.");return;}
         }
-        int token=answer?rules.reset():reset();
+        boolean keepReply=handsFree() && replyView instanceof ReplyView;
+        int token=answer || keepReply?rules.reset():reset();
+        if(keepReply)ui.removeCallbacks(shrink);
         defocus();
         capturedWindow=window();
         if(!answer)stageVoice(token);
@@ -771,7 +810,7 @@ final class LivePanel {
                 if (rules.current(token) && dictating && voiceActivity==null) voiceDone("Voice unavailable · Tap to type");
             },3000);
             ui.postDelayed(() -> {
-                if (rules.current(token) && dictating) {
+                if (rules.current(token) && dictating && !handsFree()) {
                     stopVoice();
                     voiceDone(field.command().isEmpty()?"No speech detected · Tap to type":"Speech interrupted · Draft saved");
                 }
@@ -785,6 +824,7 @@ final class LivePanel {
         if(marked!=null){ordinalWords=s;return;}
         fieldText(voicePrefix.isEmpty()?s:voicePrefix+" "+s);
         if(answering())return;
+        if(replyView instanceof ReplyView && !s.isEmpty()){clearReply();layout();}
         ui.removeCallbacks(previewLater);
         marker.clear();
         ui.postDelayed(previewLater,180);
@@ -862,6 +902,10 @@ final class LivePanel {
             fieldText("");
             idle("Screen changed. Voice paused.");
             return;
+        }
+        if(handsFree() && !field.command().isEmpty() && conversation.heard(target,locked(),SystemClock.elapsedRealtime())){
+            ui.removeCallbacks(expireTalk);
+            ui.postDelayed(expireTalk,LiveRules.Conversation.MAX_MS);
         }
         if(answering() && field.command().isEmpty()){voiceDone("No answer");return;}
         if(start && !answering()){
@@ -1002,7 +1046,7 @@ final class LivePanel {
         localVoice.say(owner.question(),null);
     }
     void pursue(AppGoal task,boolean spoken){
-        reset();pending.clear();forgetQuestion();endTalk();stopVoice();defocus();fieldText("");
+        reset();pending.clear();forgetQuestion();if(!spoken)endTalk();stopVoice();defocus();fieldText("");
         goal=task.request;
         appAgent=new AppAgent(service,this,task);
         appAgent.start(spoken);
@@ -1036,7 +1080,12 @@ final class LivePanel {
             idle("Switch to an unlocked app first.");
             return;
         }
+        if(handsFree() && command.kind.equals("app")){
+            runAction(token,"open "+command.value,Collections.emptyList(),target);return;
+        }
+        if(handsFree() && command.kind.equals("web"))expectBrowser(command.value);
         String result=PhoneActions.run(service,command);
+        if(!handoff.isEmpty()){awaitVoiceApp(token,0);return;}
         if(result.equals("No compatible app found.") && command.kind.matches("calendar|calculator|browser|email|camera")){
             runAction(token,"open "+command.kind,Collections.emptyList(),target);
             return;
@@ -1048,7 +1097,11 @@ final class LivePanel {
         layout();
     }
     void onScreenEvent(){
-        if(conversation.active() && !dictating && !sameConversationWindow())endTalk();
+        if(conversation.active() && !dictating && !interruptOnly && !sameConversationWindow()){
+            String target=window();
+            if(!handoff.isEmpty() && target.startsWith(handoff+" / "))arrive(target);
+            else if(handoff.isEmpty() || locked() || LiveRules.systemPrompt(target))endTalk();
+        }
         if(visualSession!=null)visualSession.onScreenEvent();
     }
     int sessionPrepare(boolean spoken){ int token=reset(); pending.clear(); forgetQuestion(); if(!spoken)endTalk(); stopVoice(); defocus(); fieldText(""); return token; }
@@ -1116,9 +1169,10 @@ final class LivePanel {
     }
     private void cloudCall(String request,String session,String excerpt,boolean spoken,String source){
         int token=reset();
-        pending.clear();forgetQuestion();endTalk();stopVoice();defocus();fieldText("");
+        pending.clear();forgetQuestion();if(!spoken || excerpt!=null)endTalk();stopVoice();defocus();fieldText("");
         if(!Hybrid.enabled(service)){idle("Enable DeepSeek in Pocket Live first.");return;}
-        if(!Hybrid.allowed(request)){idle("Rephrase without private codes or conflicting instructions.");return;}
+        boolean revision=excerpt==null && RecentTurns.correction(request) && continuingChat(request);
+        if(!revision && !Hybrid.allowed(request)){idle("Rephrase without private codes or conflicting instructions.");return;}
         String origin=window();
         if(service.getSystemService(KeyguardManager.class).isKeyguardLocked() || LiveRules.systemPrompt(origin)){
             idle("Unlock and close any system prompt first.");return;
@@ -1136,7 +1190,8 @@ final class LivePanel {
         CLOUD.execute(()->{
             if(!cardHost.current())return;
             try{
-                Hybrid result=new Hybrid(request,gateway.call(service,session,request,excerpt,history),excerpt!=null);
+                String json=gateway.call(service,session,request,excerpt,history);
+                Hybrid result=new Hybrid(request,json,excerpt!=null,revision);
                 ScreenGoal task=result.task;
                 String pkg=task==null?null:Offline.resolve(service,task);
                 ui.post(()->{
@@ -1964,7 +2019,7 @@ final class LivePanel {
         String previousPictures=takePictureContext(text);
         if(visualSession.beginUtterance(text,spoken)) return;
         if(!previousPictures.isEmpty()){
-            AppGoal follow=AppGoal.parse(text.replaceFirst("(?i) one[.!?]?$"," picture"));
+            AppGoal follow=AppGoal.parse(RecentTurns.pictureReference(text));
             if(follow!=null && follow.image!=null){
                 follow.image.expectedDigest=previousPictures;
                 pursue(follow,spoken);return;
@@ -1993,7 +2048,16 @@ final class LivePanel {
             return;
         }
         String handled=AssistantActions.handle(service,text,spoken);
-        if(handled!=null){endTalk();idle(handled);return;}
+        if(handled!=null){
+            if(handsFree() && handled.startsWith("Searching · ")){
+                AssistantRequest search=AssistantRequest.parse(text);
+                if(search!=null && search.kind.equals("web")){
+                    expectBrowser(search.query);
+                    if(!handoff.isEmpty()){pending.clear();awaitVoiceApp(reset(),0);return;}
+                }
+            }
+            idle(handled);return;
+        }
         if(continuingChat(text)){cloud(text,spoken);return;}
         if(visualSession.routeEarly(text,spoken)) return;
         MarkorFlow.cancel();
@@ -2286,6 +2350,10 @@ final class LivePanel {
             context.tapped(button.label,SystemClock.elapsedRealtime());
         }
         else context.clear();
+        if(pkg!=null && handsFree()){
+            expectVoiceApp(pkg);
+            awaitVoiceApp(next,0);return;
+        }
         if (pkg!=null || a.equals("home") || a.equals("back")) endTalk();
         if(pending.isEmpty()) completed("");
         else {
@@ -2294,6 +2362,20 @@ final class LivePanel {
             ui.postDelayed(() -> advance(next),pkg!=null?550:a.startsWith("swipe ")?480:350);
         }
         if(button!=null) marker.show(button,false);
+    }
+    private void expectBrowser(String query){
+        ComponentName browser=PhoneActions.googleSearch(query).resolveActivity(service.getPackageManager());
+        if(browser!=null && !"android".equals(browser.getPackageName()))expectVoiceApp(browser.getPackageName());
+    }
+    private void awaitVoiceApp(int token,int attempt){
+        if(!rules.current(token))return;
+        String target=window();
+        if(!handoff.isEmpty() && !target.startsWith(handoff+" / ") && attempt<24 && !locked() && !LiveRules.systemPrompt(target)){
+            ui.postDelayed(()->awaitVoiceApp(token,attempt+1),100);return;
+        }
+        if(!arrive(target)){idle("Voice paused.");return;}
+        if(pending.isEmpty())completed("");
+        else{expectedApp=ScreenCapture.packageOf(target);advance(token);}
     }
     private boolean clickInWindow(String expected,Node button){
         return clickInWindow(expected,button,new AccessibleScreen(expected));

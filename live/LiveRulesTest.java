@@ -42,6 +42,19 @@ public final class LiveRulesTest {
         assert talk.start(win,true,false,100);
         talk.clear();
         assert !talk.advance(win,false,101);
+        assert talk.start(win,true,false,0);
+        assert talk.heard(win,false,89000);
+        assert talk.transfer("browser","browser / 11",false,92000);
+        assert talk.valid("browser / 11",false,178999) && !talk.valid(win,false,92000);
+        assert !talk.transfer("browser","browser / 11",false,179000);
+        for(String window:new String[]{"other / 12","browser.fake / 10","com.android.permissioncontroller / 1",""}){
+            assert talk.start(win,true,false,0);
+            assert !talk.transfer("browser",window,false,10) && !talk.active();
+        }
+        assert talk.start(win,true,false,0);
+        assert !talk.transfer("browser","browser / 11",true,10);
+        assert talk.start(win,false,false,0);
+        assert !talk.transfer("browser","browser / 11",false,10);
         for(String command:new String[]{"Stop","end the conversation","Please stop listening.","pause listening","that's all"})
             assert LiveRules.endTalk(command):command;
         for(String command:new String[]{"don't stop","do not stop listening","stop sending my screen","stop sign","stop speaking"})

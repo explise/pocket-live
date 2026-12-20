@@ -24,7 +24,21 @@ final class RecentTurns {
     static boolean clearCommand(String text){
         return text.trim().matches("(?i)(?:please )?(?:clear (?:the |our )?(?:chat|conversation|context|chat history)|forget (?:this|our) conversation|new chat)[.!?]?");
     }
+    static boolean correction(String text){
+        return text!=null && text.length()<=300 && !privateText(text) &&
+            text.trim().matches("(?i)(?:no[, ]+|actually[, ]+|i meant |instead[, ]+|how (?:do|can) i |what if |why not ).{2,}") &&
+            !text.matches("(?is).*\\b(?:stop|cancel|forget|never mind|offline|don't|do not)\\b.*|.*[;\\r\\n].*");
+    }
+    static String pictureReference(String text){
+        String s=text.trim().toLowerCase(Locale.ROOT).replaceFirst("[.!?]+$","")
+            .replaceFirst("^(?:no|actually|i meant)[, ]+","")
+            .replaceFirst("^(?:please )?(?:click|tap|open|select)(?: on)? ","")
+            .replaceFirst(" instead$","");
+        if(!s.matches("(?:the )?(?:first|second|third|fourth|fifth|last|[1-9](?:st|nd|rd|th)?) one"))return "";
+        return "tap "+s.replaceFirst(" one$"," picture");
+    }
     static boolean followUp(String text){
+        if(correction(text))return true;
         return text.trim().matches("(?i)^(?:(?:and|but|why|how about|what about|tell me more|go on|elaborate|explain further|make (?:it|that)|shorter|longer|more detail|which one|the (?:first|second|third|last) one)\\b.*|.*\\b(?:that one|those|them|your answer|you said|previous answer)\\b.*|(?:explain|expand|repeat|rewrite|simplify|translate|summari[sz]e) (?:it|that|this)\\b.*)$");
     }
     private static String clip(String value,int max){
@@ -33,6 +47,13 @@ final class RecentTurns {
     }
     private static boolean privateText(String text){
         return text==null || text.trim().isEmpty() || text.matches("(?is).*(?:@|https?://|www\\.|\\b(?:passwords?|passcodes?|otp|pin|tokens?|secrets?|cvv|verification|security code|api key|bank|account number|credit card|recovery|private key|credentials?)\\b|\\d(?:[ .()-]*\\d){5,}|\\p{Cf}).*");
+    }
+    void transfer(String from,String to,long now){
+        prune(from,now);
+        if(from.isEmpty() || to.isEmpty()){clear();return;}
+        // Only prior cloud chat can follow a user-requested launch.
+        turns.removeIf(turn->!turn.digest.isEmpty());
+        scope=to;
     }
     void clear(){turns.clear();scope="";}
     void expire(long now){prune(scope,now);}

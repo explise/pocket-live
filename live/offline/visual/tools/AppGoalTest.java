@@ -144,6 +144,16 @@ public final class AppGoalTest {
         turns.add("chat","Hello","Hi","",181009);
         turns.clear();
         assert turns.read("chat","",181010).isEmpty();
+        turns.add("A","first question","reply","",1);
+        turns.add("A","screen question","visible text","digest",2);
+        turns.transfer("A","B",3);
+        assert turns.read("B","digest",4).size()==1;
+        assert turns.read("B","digest",4).get(0).get("answer").equals("reply");
+        assert RecentTurns.pictureReference("No, the second one").equals("tap the second picture");
+        assert RecentTurns.pictureReference("do not tap the second one").isEmpty();
+        assert RecentTurns.correction("No, I meant Mars");
+        assert !RecentTurns.correction("No, stop listening");
+        assert !RecentTurns.correction("Actually my OTP is 112233");
         assert RecentTurns.clearCommand("Clear conversation.");
         assert RecentTurns.followUp("Make it shorter");
         assert RecentTurns.followUp("Tell me more");

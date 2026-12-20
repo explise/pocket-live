@@ -38,8 +38,8 @@ final class LiveRules {
         return text!=null && text.trim().toLowerCase(Locale.ROOT)
             .matches("(?:please )?(?:keep listening|stay with me|start (?:a )?conversation|start voice follow[- ]?ups)[.!]?");
     }
-    // A spoken opt-in stays in one unlocked application window. A long press keeps
-    // the original three-turn limit. Neither mode can renew itself.
+    // Only a final utterance renews the idle deadline. An app handoff must match
+    // the exact package launched by the current command.
     static final class Conversation {
         static final long MAX_MS=90_000L;
         private String target="";
@@ -58,6 +58,19 @@ final class LiveRules {
         }
         boolean valid(String window,boolean locked,long now){
             return now<expires && canResume(target,window,left,locked);
+        }
+        boolean heard(String window,boolean locked,long now){
+            if(!valid(window,locked,now))return false;
+            if(continuous())expires=now+MAX_MS;
+            return true;
+        }
+        boolean transfer(String pkg,String window,boolean locked,long now){
+            if(!continuous() || now>=expires || locked || pkg==null || pkg.isEmpty() ||
+                    window==null || !window.startsWith(pkg+" / ") || systemPrompt(window) ||
+                    pkg.matches("(?i).*(bank|wallet|payment|password|authenticator|systemui|permissioncontroller|packageinstaller).*")){
+                clear();return false;
+            }
+            target=window;return true;
         }
         boolean advance(String window,boolean locked,long now){
             if(!valid(window,locked,now)){clear();return false;}
