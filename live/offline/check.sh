@@ -7,10 +7,6 @@ java -ea -cp build/tests com.pocketharness.live.VisualCoreTest
 java -ea -cp build/tests com.pocketharness.live.ExecutionProofTest
 java -ea -cp build/tests com.pocketharness.live.VisualNarrationTest
 for test in MemoryEnvelopeTest MemoryBookTest RecallTest TourTest QueryTest EditTest SketchTest NoteRequestTest BarTest DecisionTest BoardTest AnswerTest ContactTest MailTest PolicyTest EventTest PhoneTest ClockTest LiveRulesTest EnglishTest; do
-    if [[ "$test" == PolicyTest && ! -f apk-project/assets/steps.bin ]]; then
-        echo "SKIP PolicyTest (local steps.bin absent)"
-        continue
-    fi
     java -ea -cp build/tests com.pocketharness.live.$test; done
 javac -d build/tests apk-project/src/com/pocketharness/{VisualJson,ProviderStream}.java offline/device/ProviderStreamTest.java
 java -ea -cp build/tests com.pocketharness.live.ProviderStreamTest

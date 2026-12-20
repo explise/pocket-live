@@ -1113,7 +1113,8 @@ final class LivePanel {
         boolean current(){return rules.current(token) && HarnessService.live==LivePanel.this;}
         void start(){
             try{policy=new StepModel(service.getAssets().open("steps.bin"));}
-            catch(Exception e){idle("The screen model is unavailable.");return;}
+            catch(java.io.FileNotFoundException absent){policy=new StepModel();}
+            catch(java.io.IOException invalid){idle("The screen model is unavailable.");return;}
             if(task.setting!=null)switchStep=new SwitchStep(task.setting);
             deadline=SystemClock.elapsedRealtime()+5500;
             progress();

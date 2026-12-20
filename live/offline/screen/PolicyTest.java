@@ -28,18 +28,14 @@ public class PolicyTest {
         ScreenGoal reverse=ScreenGoal.parse("Search for Project in Demo Mail then open it");
         assert reverse.openResult && reverse.app.equals("Demo Mail") && reverse.searchText.equals("Project");
         assert ScreenGoal.parse("Search Demo Mail for train tickets then open it then send it")==null;
-        StepModel policy=new StepModel(new FileInputStream("apk-project/assets/steps.bin"));
-        for(int i=0;i<128;i++)for(int n=0;n<3;n++){
-            boolean same=(i&1)>0,ready=(i&2)>0,reached=(i&4)>0,pressed=(i&8)>0,
-                expired=(i&16)>0,more=(i&32)>0,first=(i&64)>0;
-            String op=policy.predict(same,ready,n,reached,pressed,expired,more,first);
-            if(op.equals("press"))assert same && ready && !pressed && !reached && n==1;
-            if(op.equals("choose"))assert same && ready && n==2 && !reached && !pressed;
-            if(op.equals("verified"))assert same && ready && !more && reached;
-            if(same && ready && reached)assert op.equals(more?"advance":"verified");
-            if(same && ready && pressed && !reached)assert op.equals(expired?"recover":"observe");
-            if(!same && !first)assert op.equals("interrupted");
-        }
+        StepModel fallback=new StepModel();
+        assert fallback.predict(true,true,1,false,false,false,false,true).equals("press");
+        assert fallback.predict(true,true,2,false,false,false,false,true).equals("choose");
+        assert fallback.predict(true,true,1,false,false,true,false,true).equals("recover");
+        assert fallback.predict(true,true,6,false,false,false,false,true).equals("recover");
+        File asset=new File("apk-project/assets/steps.bin");
+        checkPolicy(fallback);
+        if(asset.isFile())checkPolicy(new StepModel(new FileInputStream(asset)));
         for(String s:new String[]{"Open Clock then tap Stopwatch","Pause the stopwatch.","Run the stopwatch.","Open Settings and go to Battery","Launch Clock then tap Timer then tap Five"})
             assert ScreenGoal.parse(s)!=null:s;
         for(String s:new String[]{"Open Clock then tap Delete","Open Clock then tap Buy now","Do not open Clock then tap Stopwatch","Open Settings then tap allow","Open Clock then type hello","Open Clock and send a message","Open Clock then tap it","Open Clock then tap Alarm then press Pay"})
@@ -82,5 +78,18 @@ public class PolicyTest {
         }
         assert !ScreenGoal.parse("Help me find notification history in Settings").navigate;
         System.out.println("384 policy states and goal constraints passed");
+    }
+    private static void checkPolicy(StepModel policy){
+        for(int i=0;i<128;i++)for(int n=0;n<3;n++){
+            boolean same=(i&1)>0,ready=(i&2)>0,reached=(i&4)>0,pressed=(i&8)>0,
+                expired=(i&16)>0,more=(i&32)>0,first=(i&64)>0;
+            String op=policy.predict(same,ready,n,reached,pressed,expired,more,first);
+            if(op.equals("press"))assert same && ready && !pressed && !reached && n==1;
+            if(op.equals("choose"))assert same && ready && n==2 && !reached && !pressed;
+            if(op.equals("verified"))assert same && ready && !more && reached;
+            if(same && ready && reached)assert op.equals(more?"advance":"verified");
+            if(same && ready && pressed && !reached)assert op.equals(expired?"recover":"observe");
+            if(!same && !first)assert op.equals("interrupted");
+        }
     }
 }
