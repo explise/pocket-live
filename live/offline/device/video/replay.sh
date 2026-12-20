@@ -40,3 +40,33 @@ run_goal(){
 run_goal "Open YouTube and play something" "Playing ocean waves" false "YouTube is playing"
 run_goal "Open Fixture Video and go to History" "History" true "Opened History"
 run_goal "Open Fixture Video and find Aurora" "Aurora forecast" false "Aurora forecast"
+
+# Exercise the current window with the cloud fixture enabled. No provider calls expected.
+events=/sdcard/Android/data/com.pocketharness.live/files/harness-events.jsonl
+provider_count(){ qa shell cat "$events" | grep -c '"type":"provider"'; }
+before=$(provider_count)
+picture(){
+    qa shell am force-stop com.pocketfixture.video
+    qa shell am start -W -n com.pocketfixture.video/.VideoActivity --ez pictures true >/dev/null
+    sleep 1
+    hook request "--es text '$1' --ez spoken $3"
+    if [[ -n "${4:-}" ]]; then
+        sleep 2
+        hook state "--es nonce asking"
+        sleep 1
+        qa shell cat /sdcard/Android/data/com.pocketharness.live/files/harness-state.json | grep -q 'Which picture'
+        hook request "--es text '$4'"
+    fi
+    for attempt in {1..12}; do
+        sleep .5
+        result=$(qa logcat -d -s FixtureVideo:I | tail -1)
+        if [[ "$result" == *"$2"* ]]; then echo "$result"; return; fi
+        if [[ "$result" == *FAIL* ]]; then break; fi
+    done
+    echo "Expected $2, got $result"; exit 1
+}
+picture "Click on an image" "First photo" true
+picture "Tap the second photo" "Second photo" false
+picture "Open the sunset picture" "Native photo" false
+picture "Tap the cat picture" "Second photo" false "the second one"
+[[ "$(provider_count)" == "$before" ]]

@@ -24,6 +24,18 @@ public class VideoActivity extends Activity {
         super.onCreate(state);
         page=new LinearLayout(this);
         page.setPadding(40,240,40,40);page.setOrientation(LinearLayout.VERTICAL);setContentView(page);
+        if(getIntent().getBooleanExtra("pictures",false)){
+            title("Picture results");
+            button("Images",()->title("FAIL tab"));
+            button("Image of 7 Reasons You Should Adopt a Cat",()->title("First photo"));
+            button("Image of Domestic cat",()->title("Second photo"));
+            ImageView image=new ImageView(this);
+            image.setContentDescription("Ocean sunset");
+            image.setImageResource(android.R.drawable.ic_menu_gallery);
+            image.setOnClickListener(v->title("Native photo"));
+            page.addView(image, getResources().getDisplayMetrics().widthPixels/3,getResources().getDisplayMetrics().widthPixels/3);
+            return;
+        }
         if(getIntent().getBooleanExtra("deadEnd",false)){title("No sky data");return;}
         boolean results=getIntent().getData()!=null;
         title(results?"Results for "+getIntent().getData().getQueryParameter("search_query"):"Browse");
