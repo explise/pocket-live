@@ -12,6 +12,12 @@ Pocket Live accepts English speech and text on Android 7+ (com.pocketharness.liv
 4. “Directions to Central Park” uses a Google Maps link. “Find coffee near me” uses a geo link. “Search YouTube for jazz” opens YouTube results. “Search for the weather” uses Android's web search handler, falling back to a Google search link. These commands pass your query to the app that handles it. Search results and routing may require internet access.
 5. Android chooses compatible apps, including its default handlers and chooser. Device manufacturers and installed apps vary. Some actions can open another screen or require a selection. The APK uses no device IDs, manufacturer-specific app packages for launching, or fixed tap coordinates.
 
+## Speech input
+
+On Android 13 and later, the 0.80 voice preview checks for an installed English language pack using Android’s on-device recognizer. Home screen and floating bar commands prefer the matching phone locale, then US English or another installed English pack. The listening label shows the selected language. If no compatible local service is available before speech starts, the app uses bundled Vosk. It never invokes the general network speech recognizer.
+
+The app keeps Vosk for continuous board dictation, playback controls and draft review. A spoken command can still go to a configured cloud provider as text when cloud assistance is enabled.
+
 ## Whiteboards and drafts
 
 Start with “Open a whiteboard” or “Start a new whiteboard called Movie Night.” Speak one thought at a time. “Change the last note to meet at seven” replaces the previous line. “Save the board” finishes the session. Use “Show my Movie Night board” to reopen it.

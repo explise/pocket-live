@@ -10,6 +10,8 @@ The pcm run plays bundled English speech into SpeechStream in 50 ms frames at wa
 
 Use `-e mode pair` for a cold run followed by a new recognizer with the model already loaded. Warm results have the `warm_` prefix. The decode lag subtracts the duration of audio fed from total decoding time. It includes scheduling delays and excludes model startup, real microphone silence detection and command dispatch.
 
+On Android 13 and newer, use `-e mode support` to check installed English language packs without starting a microphone or downloading a model. The recorded PCM test exercises Vosk only. Use `-e mode mic` to check the actual selected on-device engine, reported as `android_local` or `vosk` after readiness.
+
 For real capture, allow Pocket Live microphone access in Android Settings on the test phone first. The following test uses production Speech and requires tapping Start microphone in a foreground consent dialog each run. Say “Open Clock” only when Listening appears. Cancel, background, or lock to interrupt capture. The test sends no commands, saves no audio or transcripts, and expires after 45 seconds. It rejects emulators.
 
     adb -s SERIAL shell am instrument -w -e mode mic com.pocketharness.latency/com.pocketharness.live.LatencyCheck

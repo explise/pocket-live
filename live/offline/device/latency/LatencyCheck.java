@@ -85,6 +85,7 @@ public final class LatencyCheck extends Instrumentation {
             launch=now();
             speech=new Speech(host,new Speech.Listener(){
                 public void status(String ignored){
+                    result.putString("recognizer",ignored.contains("On device")?"android_local":"vosk");
                     if(ready==0){ready=now();result.putLong("startupMs",ready-launch);}
                     dialog.setMessage("Listening. Say “Open Clock” now.");
                 }
@@ -115,10 +116,44 @@ public final class LatencyCheck extends Instrumentation {
             });
         }
     }
+    // Capability discovery only. Never start listening or download a model here.
+    private void support() throws Exception {
+        if(Build.VERSION.SDK_INT<33){fail("needs_api_33");return;}
+        Context c=getTargetContext();
+        android.speech.SpeechRecognizer[] engine=new android.speech.SpeechRecognizer[1];
+        try{
+            runOnMainSync(()->{
+                try{
+                    if(!android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(c)){fail("no_local_engine");return;}
+                    engine[0]=android.speech.SpeechRecognizer.createOnDeviceSpeechRecognizer(c);
+                    Intent request=new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,"free_form")
+                        .putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE,true)
+                        .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE,"en-US");
+                    engine[0].checkRecognitionSupport(request,c.getMainExecutor(),new android.speech.RecognitionSupportCallback(){
+                        public void onError(int error){fail("support_error_"+error);}
+                        public void onSupportResult(android.speech.RecognitionSupport info){
+                            java.util.ArrayList<String> english=new java.util.ArrayList<>();
+                            for(String name:info.getInstalledOnDeviceLanguages())
+                                if(name.matches("(?i)en([-_][a-z]{2})?"))english.add(name);
+                            result.putString("installedEnglish",String.join(",",english));
+                            result.putString("selectedEnglish",EnglishLocale.choose(java.util.Locale.getDefault().toLanguageTag(),english));
+                            result.putBoolean("matched",!english.isEmpty());
+                            complete.countDown();
+                        }
+                    });
+                }catch(RuntimeException unavailable){fail("engine_unavailable");}
+            });
+            if(!complete.await(7,TimeUnit.SECONDS))fail("support_timeout");
+        }finally{
+            runOnMainSync(()->{if(engine[0]!=null)engine[0].destroy();});
+        }
+    }
     @Override public void onStart(){
         try{
             result.putString("source","mic".equals(mode)?"mic":"paced_pcm");
-            if("mic".equals(mode))mic();
+            if("support".equals(mode)){result.putString("source","support");support();}
+            else if("mic".equals(mode))mic();
             else if("pcm".equals(mode))playback("");
             else if("pair".equals(mode)){
                 boolean cold=playback("");
