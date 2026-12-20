@@ -53,6 +53,7 @@ final class VisualSession {
     private volatile int generation;
     private int rounds;
     private boolean requestPending, awaitingChoice, working, closed;
+    private final LocalRecall recall = new LocalRecall();
     private final ExecutionProof proof = new ExecutionProof();
     private String selectedDigest = "";
     private GoCredential.Binding selectionProvider;
@@ -470,6 +471,7 @@ final class VisualSession {
         if (!isCurrent(gen)) return;
         ToolResult result = invokeTool("dismiss", Collections.<String, Object>emptyMap(), true);
         if (!result.ok()) { handleToolFailure(gen, round, "dismiss", result); return; }
+        recall.clear();
         clearContext();
         generation++;
         ui.removeCallbacks(choiceExpiry);
@@ -1001,6 +1003,7 @@ final class VisualSession {
             panel.sessionIdle("I couldn’t confirm that choice.");
             return;
         }
+        recall.confirmed(service, item == null ? null : item.label, now());
         panel.sessionCompact("");
         speak(confirmation.summary);
     }
@@ -1016,11 +1019,21 @@ final class VisualSession {
         String t = text.trim();
         if (t.isEmpty()) return false;
         stopSpeech();
+        if (recall.matches(t)) {
+            generation++;
+            cancelTransport();
+            surface.dismiss();
+            resetTurnState(false);
+            recall.handle(service, panel, t, spoken, now());
+            clearContext();
+            return true;
+        }
         boolean shown = surface.isShown() || (surfaceHidden && activePlan != null);
         boolean stop = t.matches("(?i)^(stop|stop listening|cancel|cancel that|never ?mind|nevermind|abort|forget it)[.!]?$");
 
         boolean dismiss = VisualPlanner.dismissCommand(t);
         if (stop || dismiss) {
+            recall.clear();
             clearContext();
             if (pending() || shown || awaitingChoice || activePlan != null) {
                 abort(stop ? "Stopped." : "");
@@ -1028,6 +1041,7 @@ final class VisualSession {
             }
         }
         if (VisualPlanner.offlineCommand(Hybrid.strip(t))) {
+            recall.clear();
             generation++;
             cancelTransport();
             ui.removeCallbacksAndMessages(null);
@@ -1264,6 +1278,7 @@ final class VisualSession {
 
     private void dismissFromSurface() {
         if (closed) return;
+        recall.clear();
         cancelTransport();
         generation++;
         ui.removeCallbacks(choiceExpiry);
@@ -1303,6 +1318,7 @@ final class VisualSession {
     }
 
     private void clearSelection() {
+        recall.forgetPending();
         selectedDigest = "";
         selectionProvider = null;
         selectedEvidence = "";
@@ -1339,6 +1355,7 @@ final class VisualSession {
     boolean cancelWorking() {
         if (closed || !pending()) return false;
         cancelPendingForInterruption();
+        recall.clear();
         clearContext();
         return true;
     }
@@ -1400,6 +1417,7 @@ final class VisualSession {
     /** Rotation invalidates geometry and any pending callbacks; overlays are removed. */
     void onConfigurationChanged() {
         if (closed) return;
+        recall.clear();
         boolean involved = pending() || awaitingChoice || surface.isShown() || activePlan != null || frame != null;
         if (!involved) return;
         boolean wasPending = pending();
@@ -1422,6 +1440,7 @@ final class VisualSession {
     void close() {
         if (closed) return;
         closed = true;
+        recall.clear();
         generation++;
         cancelTransport();
         ui.removeCallbacksAndMessages(null);
