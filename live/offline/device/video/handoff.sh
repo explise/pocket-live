@@ -593,7 +593,7 @@ def main():
     # An exact topic tap opens a page with the same title. Navigation alone
     # must not consume the compound task before the review is shown.
     start_fixture(reverse=False)
-    exact_goal = GOAL.replace("Harbor", "Sky atlas")
+    exact_goal = "Open Fixture Video to Sky atlas and draft an email about the result"
     _, _, exact_title = run_to_review(exact_goal, "Sky atlas")
     if exact_title != "Sky atlas":
         raise RuntimeError("Exact-title navigation selected the wrong evidence")
@@ -605,8 +605,26 @@ def main():
                              "draft_opened": False})
     print("PASS run7 exact topic navigation continued to review")
 
+    # Withhold a reply from HarnessTransport to force its real 20s timeout.
+    # A previous selection must never become the fallback for a failed task.
+    start_fixture(reverse=False)
+    hook("request", "--es text " + shlex.quote(GOAL) + " --ez spoken false")
+    wait_depth(lambda: any(e.get("type") == "provider" and e.get("nonce")
+                           and e["nonce"] not in processed for e in read_events()),
+               15, "No request received by the offline provider")
+    def timed_out():
+        panel = state("provider-timeout").get("panel", "")
+        if "Prepare draft" in panel:
+            raise RuntimeError("Draft review appeared without a provider response")
+        no_draft_foreground("provider timeout")
+        return "couldn’t verify the next step" in panel
+    wait_depth(timed_out, 40, "Missing explicit provider failure", interval=0.8)
+    wait_foreground([FIXTURE], 5, "fixture after provider failure")
+    evidence["runs"].append({"case": "provider-timeout", "draft_opened": False})
+    print("PASS run8 missing provider response stopped safely")
+
     (EVIDENCE / "summary.json").write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print("HANDOFF PASS: 7 deterministic review cases on disposable PocketLiveQA; destination proof in", EVIDENCE)
+    print("HANDOFF PASS: 8 deterministic review cases on disposable PocketLiveQA; destination proof in", EVIDENCE)
 
 
 if __name__ == "__main__":
