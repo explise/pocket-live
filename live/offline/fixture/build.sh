@@ -17,6 +17,7 @@ import zipfile
 with zipfile.ZipFile('build/fixture/app.apk','a') as z:
     z.write('build/fixture/classes.dex','classes.dex')
 PY
-KS="${POCKET_DEBUG_KEYSTORE:-debug.keystore}"
-"$BT/apksigner" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android --ks-key-alias androiddebugkey --out build/fixture.apk build/fixture/app.apk
+export POCKET_TEST_KEYSTORE_PASS="${POCKET_TEST_KEYSTORE_PASS:-android}"
+KS="${POCKET_TEST_KEYSTORE:-${POCKET_DEBUG_KEYSTORE:-debug.keystore}}"
+"$BT/apksigner" sign --ks "$KS" --ks-pass env:POCKET_TEST_KEYSTORE_PASS --key-pass env:POCKET_TEST_KEYSTORE_PASS --ks-key-alias "${POCKET_TEST_KEY_ALIAS:-androiddebugkey}" --out build/fixture.apk build/fixture/app.apk
 echo "Fixture APK → $(pwd)/build/fixture.apk"
