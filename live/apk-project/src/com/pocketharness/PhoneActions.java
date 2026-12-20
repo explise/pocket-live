@@ -10,6 +10,9 @@ import android.provider.*;
 import android.view.KeyEvent;
 
 final class PhoneActions {
+    static Intent googleSearch(String query){
+        return new Intent(Intent.ACTION_VIEW,Uri.parse("https://www.google.com/search?q="+Uri.encode(query)));
+    }
     private static String launch(Context c,Intent i,String label){
         c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         return label;
@@ -74,10 +77,10 @@ final class PhoneActions {
                         .putExtra(SearchManager.QUERY,p.value),"Sent to media player · "+p.value);
                 case "web":
                     try{
-                        return launch(c,new Intent(Intent.ACTION_WEB_SEARCH)
-                            .putExtra(android.app.SearchManager.QUERY,p.value),"Searching · "+p.value);
+                        return launch(c,googleSearch(p.value),"Searching · "+p.value);
                     }catch(ActivityNotFoundException missing){
-                        return launch(c,new Intent(Intent.ACTION_VIEW,Uri.parse("https://www.google.com/search?q="+Uri.encode(p.value))),"Searching · "+p.value);
+                        return launch(c,new Intent(Intent.ACTION_WEB_SEARCH)
+                            .putExtra(SearchManager.QUERY,p.value),"Searching · "+p.value);
                     }
                 case "directions":case "maps":case "youtube":
                     String q=Uri.encode(p.value);

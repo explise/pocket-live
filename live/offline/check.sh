@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 set -eu
 cd "$(dirname "$0")/.."
-javac -d build/tests offline/mail/{MailTest,ContactTest}.java offline/screen/{MemoryEnvelopeTest,MemoryBookTest,RecallTest,TourTest,QueryTest,EditTest,SketchTest,NoteRequestTest,BarTest,DecisionTest,BoardTest,AnswerTest,PolicyTest,EventTest}.java LiveRulesTest.java offline/PhoneTest.java offline/ClockTest.java offline/EnglishTest.java apk-project/src/com/pocketharness/{MemoryEnvelope,MemoryBook,RecallSlot,DiagramTour,SketchQuery,SketchEdit,Sketch,NoteRequest,BarClearance,Decision,BoardNotes,BoardLookup,Ordinal,ScreenAnswer,PermissionWait,ContactDraft,MailDraft,EventPlan,StepModel,ScreenGoal,SwitchGoal,RowQuery,AudioEvidence,PhoneCommand,ClockCommand,English,LiveRules,LiveContext}.java
+javac -d build/tests offline/mail/{AssistantRequestTest,MailTest,ContactTest}.java offline/screen/{MemoryEnvelopeTest,MemoryBookTest,RecallTest,TourTest,QueryTest,EditTest,SketchTest,NoteRequestTest,BarTest,DecisionTest,BoardTest,AnswerTest,PolicyTest,EventTest}.java LiveRulesTest.java offline/PhoneTest.java offline/ClockTest.java offline/EnglishTest.java apk-project/src/com/pocketharness/{AssistantRequest,MemoryEnvelope,MemoryBook,RecallSlot,DiagramTour,SketchQuery,SketchEdit,Sketch,NoteRequest,BarClearance,Decision,BoardNotes,BoardLookup,Ordinal,ScreenAnswer,PermissionWait,ContactDraft,MailDraft,EventPlan,StepModel,ScreenGoal,SwitchGoal,RowQuery,AudioEvidence,PhoneCommand,ClockCommand,English,LiveRules,LiveContext}.java
 javac -d build/tests offline/visual/tools/{VisualCoreTest,ExecutionProofTest,VisualNarrationTest}.java apk-project/src/com/pocketharness/{ExecutionProof,VisualNarration,VisualJson,ScreenFrame,ScreenBinding,VisualPlan,VisualPlanner,ToolCatalog,ToolResult}.java
 java -ea -cp build/tests com.pocketharness.live.VisualCoreTest
 java -ea -cp build/tests com.pocketharness.live.ExecutionProofTest
 java -ea -cp build/tests com.pocketharness.live.VisualNarrationTest
-for test in MemoryEnvelopeTest MemoryBookTest RecallTest TourTest QueryTest EditTest SketchTest NoteRequestTest BarTest DecisionTest BoardTest AnswerTest ContactTest MailTest PolicyTest EventTest PhoneTest ClockTest LiveRulesTest EnglishTest; do
+for test in AssistantRequestTest MemoryEnvelopeTest MemoryBookTest RecallTest TourTest QueryTest EditTest SketchTest NoteRequestTest BarTest DecisionTest BoardTest AnswerTest ContactTest MailTest PolicyTest EventTest PhoneTest ClockTest LiveRulesTest EnglishTest; do
     java -ea -cp build/tests com.pocketharness.live.$test; done
 javac -d build/tests apk-project/src/com/pocketharness/{VisualJson,ProviderStream}.java offline/device/ProviderStreamTest.java
 java -ea -cp build/tests com.pocketharness.live.ProviderStreamTest

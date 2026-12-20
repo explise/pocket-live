@@ -353,6 +353,8 @@ public class MainActivity extends Activity {
             return;
         }
         if(BoardActivity.reviewNotes(this,input.command(),null,spoken)){input.replace("");return;}
+        String handled=AssistantActions.handle(this,input.command(),spoken);
+        if(handled!=null){response.setText(handled);input.replace("");return;}
         if(MarkorFlow.start(this,input.command())){input.replace("");return;}
         if(BoardActivity.launch(this,input.command(),spoken)){input.replace("");return;}
         ContactDraft contact=ContactDraft.parse(input.command());

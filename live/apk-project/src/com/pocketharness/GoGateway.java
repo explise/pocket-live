@@ -39,6 +39,13 @@ final class GoGateway {
         if(!(message.get("content") instanceof String) || !message.isNull("tool_calls"))throw new JSONException("message");
         return message.getString("content");
     }
+    String message(Context ctx,String session,String instruction)throws Exception{
+        String prompt="Write a short natural chat message based on the user's instruction. Return only the message text. "+
+            "Never invent facts, recipients, actions or confirmations. Never claim to have sent anything. No subject or signatures.";
+        String text=complete(session,prompt,new JSONObject().put("instruction",instruction),ctx).trim();
+        if(text.isEmpty() || text.length()>1800 || Hybrid.sensitive(text))throw new JSONException("draft");
+        return text;
+    }
     String call(Context ctx,String session,String goal,String excerpt)throws Exception {
         check();
         JSONObject input=new JSONObject().put("request",goal);

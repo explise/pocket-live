@@ -1840,6 +1840,8 @@ final class LivePanel {
         if(ContactDraft.structuredRequest(text)){
             idle("Check the contact name, phone number and email.");return;
         }
+        String handled=AssistantActions.handle(service,text,spoken);
+        if(handled!=null){endTalk();idle(handled);return;}
         if(visualSession.routeEarly(text,spoken)) return;
         MarkorFlow.cancel();
         if(MarkorFlow.start(service,text))return;

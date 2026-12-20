@@ -7,6 +7,7 @@ final class PhoneCommand {
     final String kind, value;
     final ClockCommand clock;
     private PhoneCommand(String k,String v,ClockCommand c){kind=k; value=v; clock=c;}
+    static PhoneCommand web(String query){return of("web",query);}
     private static PhoneCommand of(String k,String v){return new PhoneCommand(k,v,null);}
     private static final String SPEAKER="(?:(?:the|my) )?speakers?";
     private static final String AUDIO="(?:(?:the|my) )?(?:(?:music|media|audio|sound|speaker)(?: volume)?|speakers|volume"+
