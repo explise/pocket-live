@@ -24,6 +24,14 @@ Start with “Open a whiteboard” or “Start a new whiteboard called Movie Nig
 
 To reuse your notes, say “Draft an email from note one” or “Draft an email from my latest whiteboard.” Check the draft and choose a mail app. The recipient and final send stay under your control.
 
+### Draft an email about a search result
+
+This preview uses the floating bar, a configured provider and screen text access. Try “In Calendar, find Team picnic and draft an email about it” with a public test event. Support depends on whether the source app exposes accessible search and result text.
+
+Answer a clarification if prompted. Check the result on the review card. **Prepare draft** copies just that title into a local preview with an empty recipient. If the source changes, repeat the search. Enter a recipient, check the body and choose **Open draft** to continue in a mail app. You control sending there.
+
+The [offline handoff replay](offline/device/video/README.md#reviewed-email-handoff) uses a test catalog and Demo Mail. Real Calendar and mail clients need separate verification.
+
 ## Optional floating controls
 
 1. Tap Float over apps and review the disclosure. Choose I agree to continue. Enable Pocket Live in Accessibility if prompted, then return and tap Float over apps again. Only use it on screens you trust. Android may restrict Accessibility for sideloaded apps. You can still use the home screen.

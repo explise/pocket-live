@@ -15,6 +15,10 @@
 5. AgentTrace stores results for this task only. It suppresses repeated actions on an unchanged screen and permits backtracking only after observed navigation. A stop on a read-only dead end can return to the previous section. Cancellation, three consecutive failures, 16 decisions or 90 seconds terminate the task.
 6. The runner can display a matching, noninteractive result label. A label is evidence of visible content, not proof that the model understood every constraint. YouTube playback uses separate player checks.
 
+## Reviewed result transfer
+
+A compound draft request starts a TaskRun. AppAgent verifies the selected text against a fresh observation. The review card and acceptance checks require one matching noninteractive source. LivePanel checks the task generation, source window, consent, result identity and deadline again before consuming the title once. Only the title becomes the local draft body. The user supplies the recipient and separately chooses whether to open a composer. The planner cannot choose a recipient or send mail.
+
 ## Remaining limits
 
 The controller is scoped to browsing a named app. It does not coordinate several apps, enter arbitrary forms, run shell commands, execute model code, send messages or approve transactions. Generic searching sets text in a recognized empty search field. Some apps require a separate search action or expose no accessible field. Safety classification relies partly on English labels. New apps and languages need additional evaluation. Always use the disposable emulator for the test builds.
