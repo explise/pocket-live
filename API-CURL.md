@@ -1,3 +1,5 @@
+> This reference describes the [legacy Pocket Harness client](LEGACY.md). For Pocket Live, see [Cloud tools and privacy](live/README.md#cloud-tools-and-privacy).
+
 # PocketHarness → engine: exact cURL equivalents
 
 These are byte-for-byte what `AIClient` sends (headers included:

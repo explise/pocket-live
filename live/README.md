@@ -1,4 +1,6 @@
-# Pocket Live 0.79 for Android
+# Pocket Live 0.79 · Android guide
+
+[Overview](../README.md) · [Build](#rebuild-and-verify) · [Privacy](#cloud-tools-and-privacy)
 
 Pocket Live accepts English speech and text on Android 7+ (com.pocketharness.live). Basic commands run locally. Optional cloud tools can explain accessible screen text, compare items and help edit a whiteboard or draft.
 
@@ -9,6 +11,12 @@ Pocket Live accepts English speech and text on Android 7+ (com.pocketharness.liv
 3. Quick commands put an editable example into the field. Replace the highlighted time or type a destination or search term. More commands opens a list of examples. You can also use “Open” followed by a launcher app name.
 4. “Directions to Central Park” uses a Google Maps link. “Find coffee near me” uses a geo link. “Search YouTube for jazz” opens YouTube results. “Search for the weather” uses Android's web search handler, falling back to a Google search link. These commands pass your query to the app that handles it. Search results and routing may require internet access.
 5. Android chooses compatible apps, including its default handlers and chooser. Device manufacturers and installed apps vary. Some actions can open another screen or require a selection. The APK uses no device IDs, manufacturer-specific app packages for launching, or fixed tap coordinates.
+
+## Whiteboards and drafts
+
+Start with “Open a whiteboard” or “Start a new whiteboard called Movie Night.” Speak one thought at a time. “Change the last note to meet at seven” replaces the previous line. “Save the board” finishes the session. Use “Show my Movie Night board” to reopen it.
+
+To reuse your notes, say “Draft an email from note one” or “Draft an email from my latest whiteboard.” Check the draft and choose a mail app. The recipient and final send stay under your control.
 
 ## Optional floating controls
 
@@ -60,4 +68,4 @@ The last two commands compile test APKs. Run device and visual evaluations only 
 
 ## Third-party files
 
-The original Android app is based on https://github.com/explise/pocket-harness at 8de8a81. Runtime licenses and checksums are in offline/NOTICE.txt, offline/Apache-2.0.txt, offline/JNA-LICENSE and offline/pack.py. Vosk model small-en-us-0.15 is distributed by Alpha Cephei at https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip. The Vosk Android 0.3.75 and JNA 5.18.1 Android archives are from Maven Central.
+Pocket Live builds on [the original Android app at 8de8a81](https://github.com/explise/pocket-live/tree/8de8a81). Runtime licenses and checksums are in offline/NOTICE.txt, offline/Apache-2.0.txt, offline/JNA-LICENSE and offline/pack.py. Vosk model small-en-us-0.15 is distributed by Alpha Cephei at https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip. The Vosk Android 0.3.75 and JNA 5.18.1 Android archives are from Maven Central.
