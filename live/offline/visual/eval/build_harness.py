@@ -151,6 +151,15 @@ marker = "    private String complete(String session,String prompt,JSONObject in
 assert marker in gtext
 gtext = gtext.replace(marker, marker + """
         if (ctx != null) {
+            if(input.optString("task").equals("translate") && input.length()==2 &&
+               input.getJSONArray("evidence").length()==1 &&
+               input.getJSONArray("evidence").getString(0).equals("¿Te viene bien a las siete en el café de siempre?")){
+                return new JSONObject().put("language","Spanish").put("english","Does seven at our usual café work for you?")
+                    .put("replies",new JSONArray()
+                        .put(new JSONObject().put("meaning","Yes, see you there!").put("draft","¡Sí, nos vemos allí!"))
+                        .put(new JSONObject().put("meaning","Can we do 7:30 instead?").put("draft","¿Podemos quedar a las siete y media mejor?"))
+                        .put(new JSONObject().put("meaning","I’ll be ten minutes late.").put("draft","Voy a llegar diez minutos tarde."))).toString();
+            }
             String query=input.optString("request");
             if(query.equals("Name a fixture planet") || query.equals("Tell me more") || query.equals("Make it shorter") || query.equals("No, I meant Mars")){
                 TestHook.append(ctx,new JSONObject().put("type","chat_fixture").put("input",input));

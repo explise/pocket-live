@@ -24,6 +24,30 @@ public class VideoActivity extends Activity {
         super.onCreate(state);
         page=new LinearLayout(this);
         page.setPadding(40,240,40,40);page.setOrientation(LinearLayout.VERTICAL);setContentView(page);
+        if(getIntent().getBooleanExtra("chat",false)){
+            title("Lucía Martín");
+            TextView selected=new TextView(this);
+            selected.setText("¿Te viene bien a las siete en el café de siempre?");
+            selected.setTextSize(18);
+            selected.setPadding(20,30,20,30);
+            selected.setSelected(true);
+            page.addView(selected);
+            EditText draft=new EditText(this);
+            draft.setId(android.R.id.message);
+            draft.setHint("Message");
+            draft.setText("Hola");
+            page.addView(new android.view.View(this),new LinearLayout.LayoutParams(-1,0,1));
+            page.addView(draft);
+            draft.addTextChangedListener(new android.text.TextWatcher(){
+                public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+                public void afterTextChanged(android.text.Editable text){
+                    android.util.Log.i("FixtureVideo","Hola ¿Podemos quedar a las siete y media mejor?".equals(text.toString())
+                        ?"Draft preserved":"FAIL draft");
+                }
+                public void onTextChanged(CharSequence s,int start,int before,int count){}
+            });
+            return;
+        }
         if(getIntent().getBooleanExtra("pictures",false)){
             title("Picture results");
             button("Images",()->title("FAIL tab"));
