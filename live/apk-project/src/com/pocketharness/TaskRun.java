@@ -52,8 +52,7 @@ final class TaskRun {
     }
 
     boolean offer(long generation, long nowMs, String rawLabel) {
-        if (touch(nowMs)) return false;
-        if (generation != this.generation || stage != Stage.SEARCH) return false;
+        if (generation != this.generation || touch(nowMs) || stage != Stage.SEARCH) return false;
         String clean = cleanLabel(rawLabel);
         if (clean == null) return false;
         label = clean;
@@ -62,15 +61,13 @@ final class TaskRun {
     }
 
     boolean accept(long generation, long nowMs) {
-        if (touch(nowMs)) return false;
-        if (generation != this.generation || stage != Stage.REVIEW) return false;
+        if (generation != this.generation || touch(nowMs) || stage != Stage.REVIEW) return false;
         stage = Stage.DRAFT;
         return true;
     }
 
     String take(long generation, long nowMs) {
-        if (touch(nowMs)) return "";
-        if (generation != this.generation || stage != Stage.DRAFT) return "";
+        if (generation != this.generation || touch(nowMs) || stage != Stage.DRAFT) return "";
         String value = label;
         label = "";
         stage = Stage.CONSUMED;
@@ -85,8 +82,7 @@ final class TaskRun {
 
     private boolean touch(long nowMs) {
         if (terminal(stage)) return true;
-        // Reject rollback and any elapsed deadline. This also bounds a stale
-        // generation call that arrives after the task window closed.
+        // Only callbacks for this generation may advance the clock or expire the task.
         if (nowMs < lastNow || nowMs < startedAt || nowMs - startedAt >= TTL_MS) {
             label = "";
             stage = Stage.EXPIRED;

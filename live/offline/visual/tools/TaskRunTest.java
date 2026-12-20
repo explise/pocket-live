@@ -72,6 +72,19 @@ public final class TaskRunTest {
         expect(run.take(G, T0 + 7).equals("Aurora"), "current take still has label");
     }
 
+    private static void staleClock() {
+        // A stale callback may be older, in the future or beyond the deadline.
+        for (long stale : new long[]{T0 - 1, T0 + 500, T0 + TaskRun.TTL_MS}) {
+            TaskRun run = new TaskRun(G, T0);
+            expect(!run.offer(G - 1, stale, "Other"), "reject stale offer");
+            expect(run.offer(G, T0 + 1, "Aurora"), "stale offer left clock unchanged");
+            expect(!run.accept(G - 1, stale), "reject stale accept");
+            expect(run.accept(G, T0 + 2), "stale accept left clock unchanged");
+            expect(run.take(G - 1, stale).isEmpty(), "reject stale take");
+            expect(run.take(G, T0 + 3).equals("Aurora"), "stale take preserved current label");
+        }
+    }
+
     private static void cancellation() {
         TaskRun review = reviewing();
         review.cancel();
@@ -148,6 +161,7 @@ public final class TaskRunTest {
         successPath();
         offerRules();
         staleGeneration();
+        staleClock();
         cancellation();
         timeoutAndClock();
         maliciousLabels();
