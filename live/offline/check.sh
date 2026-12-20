@@ -2,8 +2,9 @@
 set -eu
 cd "$(dirname "$0")/.."
 javac -d build/tests offline/mail/{AssistantRequestTest,MailTest,ContactTest}.java offline/screen/{MemoryEnvelopeTest,MemoryBookTest,RecallTest,TourTest,QueryTest,EditTest,SketchTest,NoteRequestTest,BarTest,DecisionTest,BoardTest,AnswerTest,PolicyTest,EventTest}.java LiveRulesTest.java offline/PhoneTest.java offline/ClockTest.java offline/EnglishTest.java apk-project/src/com/pocketharness/{AssistantRequest,MemoryEnvelope,MemoryBook,RecallSlot,DiagramTour,SketchQuery,SketchEdit,Sketch,NoteRequest,BarClearance,Decision,BoardNotes,BoardLookup,Ordinal,ScreenAnswer,PermissionWait,ContactDraft,MailDraft,EventPlan,StepModel,ScreenGoal,SwitchGoal,RowQuery,AudioEvidence,PhoneCommand,ClockCommand,English,LiveRules,LiveContext}.java
-javac -cp build/tests -d build/tests offline/visual/tools/{TranslationTest,AppGoalTest,VisualCoreTest,ExecutionProofTest,VisualNarrationTest,TaskRunTest}.java apk-project/src/com/pocketharness/{Translation,RecentTurns,ImageRequest,Clarifications,AgentTrace,AgentStep,AppGoal,ExecutionProof,VisualNarration,VisualJson,ScreenFrame,ScreenBinding,VisualPlan,VisualPlanner,ToolCatalog,ToolResult,TaskRun}.java
+javac -cp build/tests -d build/tests offline/visual/tools/{TranslationTest,AppGoalTest,VisualCoreTest,ExecutionProofTest,VisualNarrationTest,TaskRunTest,TraceRecoveryTest}.java apk-project/src/com/pocketharness/{Translation,RecentTurns,ImageRequest,Clarifications,AgentTrace,AgentStep,AppGoal,ExecutionProof,VisualNarration,VisualJson,ScreenFrame,ScreenBinding,VisualPlan,VisualPlanner,ToolCatalog,ToolResult,TaskRun}.java
 java -ea -cp build/tests com.pocketharness.live.TaskRunTest
+java -ea -cp build/tests com.pocketharness.live.TraceRecoveryTest
 java -ea -cp build/tests com.pocketharness.live.AppGoalTest
 java -ea -cp build/tests com.pocketharness.live.TranslationTest
 java -ea -cp build/tests com.pocketharness.live.VisualCoreTest

@@ -1,0 +1,137 @@
+package com.pocketharness.live;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/** Deterministic navigation recovery checks for AgentTrace. */
+public final class TraceRecoveryTest {
+    private static void check(boolean ok, String message) {
+        if (!ok) throw new AssertionError(message);
+    }
+
+    private static ScreenBinding.Anchor anchor(String id, String label, int index, String role) {
+        int top = index * 120;
+        return new ScreenBinding.Anchor(id, label, role, "", 0, top, 300, top + 80,
+            role.equals("text") ? "" : label, "android.widget.Button", 0, top, 300, top + 80,
+            !role.equals("text"), label);
+    }
+
+    private static ScreenBinding screen(String digest, ScreenBinding.Anchor... items) {
+        return new ScreenBinding("t", "go", 1, "example / 1", digest, 1, 100, Arrays.asList(items));
+    }
+
+    private static ScreenBinding duplicateLabels(String digest) {
+        return screen(digest,
+            anchor("n1", "Open", 0, "button"),
+            anchor("n2", "Open", 1, "button"),
+            anchor("n3", "Details", 2, "button"));
+    }
+
+    private static void waitAndBudget() {
+        AgentTrace trace = new AgentTrace();
+        ScreenBinding list = screen("list", anchor("n1", "Open", 0, "button"));
+        AgentStep wait = new AgentStep("wait", "", "");
+        trace.executed(wait, list, true);
+        trace.observed(false);
+        check(trace.waitedWithoutChange(), "unchanged wait is its own history outcome");
+        for (int i = 0; i < 2; i++) {
+            trace.executed(wait, list, true);
+            trace.observed(false);
+        }
+        check(trace.waitedWithoutChange(), "latest unchanged wait visible");
+        check(trace.stalled(), "three unchanged outcomes stall");
+        for (int i = 0; i < 10; i++) trace.rejected("retry " + i);
+        check(trace.history().size() == 6, "only six outcomes retained");
+        check(trace.history().get(5).equals("retry 9"), "newest outcome retained");
+        check(AgentTrace.MAX_STEPS == 16, "decision budget unchanged");
+    }
+
+    private static void failedDispatchRetry() {
+        AgentTrace trace = new AgentTrace();
+        ScreenBinding screen = screen("a1", anchor("n1", "Open", 0, "button"));
+        AgentStep tap = new AgentStep("tap", "n1", "");
+        check(trace.reserve(tap, screen), "first reservation accepted");
+        check(trace.triedTap(screen, "n1"), "reserved tap is remembered for this screen");
+        check(!trace.reserve(tap, screen), "same control cannot be reserved twice");
+        trace.executed(tap, screen, false);
+        check(!trace.triedTap(screen, "n1"), "failed dispatch releases reservation for retry");
+        check(trace.reserve(tap, screen), "legitimate retry after transient failure accepted");
+        trace.executed(tap, screen, true);
+        trace.observed(true);
+        check(trace.canBack(), "successful tap increases back depth");
+        check(trace.history().get(trace.history().size() - 1).contains("screen changed"), "success outcome recorded");
+    }
+
+    private static void duplicateLabels() {
+        AgentTrace trace = new AgentTrace();
+        ScreenBinding screen = duplicateLabels("dup1");
+        AgentStep first = new AgentStep("tap", "n1", "");
+        AgentStep second = new AgentStep("tap", "n2", "");
+        check(trace.reserve(first, screen), "first duplicate-label control allowed");
+        check(trace.reserve(second, screen), "second different control with same label allowed");
+        check(trace.triedTap(screen, "n1") && trace.triedTap(screen, "n2"), "controls tracked separately");
+        check(!trace.reserve(first, screen), "same control still blocked on unchanged screen");
+        check(!trace.triedTap(screen, "n3"), "untouched control distinct");
+    }
+
+    private static void cosmeticLoopAndRecovery() {
+        AgentTrace trace = new AgentTrace();
+        AgentStep tap = new AgentStep("tap", "n1", "");
+        int attempts = 0;
+        for (int i = 0; i < 4; i++) {
+            ScreenBinding cosmetic = screen("cosmetic-" + i, anchor("n1", "Open", 0, "button"));
+            if (!trace.reserve(tap, cosmetic)) break;
+            attempts++;
+            trace.executed(tap, cosmetic, true);
+            trace.observed(true);
+        }
+        check(attempts == 3, "repeat taps across changing digests are bounded");
+        ScreenBinding blocked = screen("cosmetic-3", anchor("n1", "Open", 0, "button"));
+        check(!trace.reserve(tap, blocked), "fourth cosmetic repeat blocked");
+        for (int i = 0; i < 3; i++) trace.rejected("Repeated action blocked");
+        check(trace.stalled(), "blocked repeat path reaches stall budget");
+        int depthBefore = 0;
+        ScreenBinding recovery = screen("cosmetic-3", anchor("n1", "Open", 0, "button"), anchor("n2", "Recover", 1, "button"));
+        check(trace.reserve(new AgentStep("tap", "n2", ""), recovery), "different control recovers from loop");
+        trace.executed(new AgentStep("tap", "n2", ""), recovery, true);
+        trace.observed(true);
+        check(!trace.stalled(), "successful recovery resets failure count");
+        check(!trace.reserve(tap, screen("cosmetic-4", anchor("n1", "Open", 0, "button"))),
+            "reused label still bounded after recovery");
+        check(trace.canBack(), "back depth retained across recovery");
+        trace.executed(new AgentStep("back", "", ""), recovery, true);
+        trace.observed(true);
+        check(trace.canBack(), "back depth decremented but still positive after four taps and one back");
+    }
+
+    private static void backDepthAndOtherActions() {
+        AgentTrace trace = new AgentTrace();
+        ScreenBinding screen = screen("b1", anchor("n1", "Open", 0, "button"));
+        AgentStep back = new AgentStep("back", "", "");
+        trace.executed(back, screen, true);
+        trace.observed(true);
+        check(!trace.canBack(), "back never goes below zero");
+        trace.executed(new AgentStep("scroll", "", "down"), screen, true);
+        trace.observed(true);
+        AgentStep scroll = new AgentStep("scroll", "", "down");
+        check(trace.reserve(scroll, screen), "scroll reserved once per screen");
+        check(!trace.reserve(scroll, screen), "same scroll on unchanged screen blocked");
+        trace.executed(scroll, screen, false);
+        check(trace.reserve(scroll, screen), "failed scroll dispatch retry allowed");
+        AgentStep wait = new AgentStep("wait", "", "");
+        check(trace.reserve(wait, screen) && trace.reserve(wait, screen), "wait is always reservable");
+        trace.clarified();
+        check(!trace.stalled(), "clarification resets failures");
+        check(trace.history().size() <= 15, "history bounded through interactions");
+    }
+
+    public static void main(String[] args) {
+        waitAndBudget();
+        failedDispatchRetry();
+        duplicateLabels();
+        cosmeticLoopAndRecovery();
+        backDepthAndOtherActions();
+        System.out.println("Navigation recovery, duplicate labels, failed retry and cosmetic-loop bounds passed");
+    }
+}

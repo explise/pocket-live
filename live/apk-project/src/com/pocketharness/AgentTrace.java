@@ -5,7 +5,11 @@ import java.util.*;
 /** Task-local feedback. Never persist screen data or carry node ids across observations. */
 final class AgentTrace {
     static final int MAX_STEPS=16;
-    private final Set<String> issued=new HashSet<>();
+    private static final int MAX_TAP_REPEATS=3;
+    /** Per-screen completion reservations. Cleared on observed change, not carried across screens. */
+    private final Set<String> usedOnScreen=new HashSet<>();
+    /** Bounds tap attempts by public label across cosmetic screen changes. */
+    private final Map<String,Integer> repeatTaps=new HashMap<>();
     private final Deque<String> recent=new ArrayDeque<>();
     private String pending="";
     private int failures,depth;
@@ -21,14 +25,31 @@ final class AgentTrace {
     }
     void rejected(String reason){failures++;add(reason);}
     boolean triedTap(ScreenBinding screen,String id){
-        return issued.contains(new AgentStep("tap",id,"").key(screen));
+        return screen!=null && id!=null && usedOnScreen.contains(exactKey(new AgentStep("tap",id,""),screen));
     }
     boolean reserve(AgentStep step,ScreenBinding screen){
-        return step.tool.equals("wait") || issued.add(step.key(screen));
+        if(step==null || step.tool==null) return false;
+        if(step.tool.equals("wait")) return true;
+        if(screen==null) return false;
+        String exact=exactKey(step,screen);
+        if(usedOnScreen.contains(exact)) return false;
+        if(step.tool.equals("tap")){
+            String repeat=repeatKey(step,screen);
+            int count=repeatTaps.containsKey(repeat)?repeatTaps.get(repeat):0;
+            if(count>=MAX_TAP_REPEATS) return false;
+            repeatTaps.put(repeat,count+1);
+        }
+        usedOnScreen.add(exact);
+        return true;
     }
     void executed(AgentStep step,ScreenBinding screen,boolean dispatched){
+        if(step==null) return;
         String description=step.describe(screen);
-        if(!dispatched){rejected(description+" failed");return;}
+        if(!dispatched){
+            release(step,screen);
+            rejected(description+" failed");
+            return;
+        }
         if(step.tool.equals("back"))depth=Math.max(0,depth-1);
         pendingTap=step.tool.equals("tap");
         pending=description.trim();
@@ -39,7 +60,31 @@ final class AgentTrace {
             if(pendingTap)depth++;
             failures=0;
             add(pending+" → screen changed");
+            // A new observation gets a fresh local control cache. The global
+            // tap repeat budget still bounds cosmetic-change loops.
+            usedOnScreen.clear();
         }else rejected(pending+" → unchanged");
         pending="";
+    }
+    private void release(AgentStep step,ScreenBinding screen){
+        if(screen!=null)usedOnScreen.remove(exactKey(step,screen));
+        if("tap".equals(step.tool) && screen!=null){
+            String repeat=repeatKey(step,screen);
+            Integer count=repeatTaps.get(repeat);
+            if(count==null)return;
+            if(count<=1)repeatTaps.remove(repeat);
+            else repeatTaps.put(repeat,count-1);
+        }
+    }
+    private static String exactKey(AgentStep step,ScreenBinding screen){
+        ScreenBinding.Anchor a=screen.anchor(step.id);
+        String identity=a==null?"id:"+step.id:a.id+"|"+a.targetLabel+"|"+a.targetRole+"|"+
+            a.tx1+","+a.ty1+","+a.tx2+","+a.ty2;
+        return screen.digest+"|"+step.tool+"|"+identity+"|"+step.text;
+    }
+    private static String repeatKey(AgentStep step,ScreenBinding screen){
+        ScreenBinding.Anchor a=screen.anchor(step.id);
+        String label=a==null?"":a.targetLabel;
+        return step.tool+"|"+label.trim().replaceAll("\\s+"," ").toLowerCase(Locale.ROOT)+"|"+step.text;
     }
 }
