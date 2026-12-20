@@ -210,6 +210,13 @@ final class VisualSession {
         }
         GoCredential.Binding b = GoCredential.binding(Hybrid.prefs(service));
         boolean visualIntent = VisualPlanner.screenDependent(text) || hasContextualFollowUp(text);
+        if(RecentTurns.followUp(text)){
+            String source=panel.conversationScope(b,ScreenCapture.activeWindow(service));
+            if(panel.recent.visual(source,now()))visualIntent=true;
+            else if(!panel.recent.read(source,"",now()).isEmpty()
+                    && text.matches("(?i)(?:explain (?:that|this)|which one|what does it say|summari[sz]e this)[.!?]?"))
+                visualIntent=false;
+        }
         boolean screenAllowed = b != null && Hybrid.visualAllowed(service);
         if (!visualIntent) {
             panel.legacyCloud(text, spoken);
@@ -499,6 +506,7 @@ final class VisualSession {
         }
         switch (tool) {
             case "answer": {
+                rememberReply(((LiveReply)result.outcome).body);
                 generation++;
                 resetTurnState(false);
                 panel.sessionPresent((LiveReply) result.outcome);
@@ -903,6 +911,7 @@ final class VisualSession {
             return;
         }
         activePlan = plan;
+        if(plan.question()==null)rememberReply(plan.summary);
         working = false;
         requestPending = false;
         currentBasis = plan.compare() != null ? plan.compare().basis : "";
@@ -1055,6 +1064,7 @@ final class VisualSession {
 
         boolean dismiss = VisualPlanner.dismissCommand(t);
         if (stop || dismiss) {
+            if(stop)panel.recent.clear();
             recall.clear();
             clearContext();
             if (pending() || shown || awaitingChoice || activePlan != null) {
@@ -1070,6 +1080,7 @@ final class VisualSession {
             surface.dismiss();
             resetTurnState(false);
             clearContext();
+            panel.recent.clear();
             Hybrid.turnOff(service, false);
             panel.sessionIdle("Offline mode. Cloud assistance is off.");
             if (spoken) speak("Offline mode. Cloud assistance is off.");
@@ -1480,9 +1491,16 @@ final class VisualSession {
 
     // ------------------------------------------------------------------ context and speech
 
+    private void rememberReply(String answer){
+        if(frame!=null && binding!=null && answer!=null && !answer.trim().isEmpty() && !VisualPlanner.askedForDraft(turnRequest))
+            panel.rememberExchange(panel.conversationScope(binding,frame.window),turnRequest,answer,frame.digest);
+    }
+
     private JSONObject contextJson() {
         JSONObject context = new JSONObject();
         try {
+            List<Map<String,String>> recent=panel.recent.read(panel.conversationScope(binding,frame.window),frame.digest,now());
+            if(!recent.isEmpty())context.put("recent",new org.json.JSONArray(recent));
             if (!selectedEvidence.isEmpty() && now() < contextUntil) {
                 context.put("selected", selectedEvidence);
                 if (!selectedLabel.isEmpty()) context.put("selectedLabel", selectedLabel);

@@ -325,8 +325,9 @@ public class MainActivity extends Activity {
         refresh();
         if(!Hybrid.enabled(this)){response.setText("Tap DeepSeek below to enable it.");return;}
         if(!HarnessService.isEnabled()){response.setText("Enable Float over apps for DeepSeek.");return;}
-        HarnessService.startLive();
-        if(HarnessService.live!=null)HarnessService.live.cloud(request,spoken);
+        if(HarnessService.live==null)HarnessService.startLive();
+        if(HarnessService.live!=null && !HarnessService.live.visualSession().beginUtterance(request,spoken))
+            HarnessService.live.cloud(request,spoken);
     }
     private void submit(){submit(false);}
     private void submit(boolean spoken){
@@ -336,6 +337,10 @@ public class MainActivity extends Activity {
         clearAnswer();
         MarkorFlow.cancel();
         stopMemorySpeech();
+        if(RecentTurns.clearCommand(Hybrid.strip(input.command()))){
+            if(HarnessService.live!=null)HarnessService.live.clearConversation();
+            input.replace("");response.setText("Conversation cleared.");return;
+        }
         if(VisualPlanner.offlineCommand(Hybrid.strip(input.command()))){
             Hybrid.turnOff(this,true);
             ai.setText(Hybrid.label(this));input.replace("");
@@ -389,7 +394,8 @@ public class MainActivity extends Activity {
         if(ContactDraft.structuredRequest(input.command())){
             response.setText("Check the contact name, phone number and email.");return;
         }
-        if(Hybrid.explicit(input.command()) || (Hybrid.enabled(this) && Hybrid.complex(input.command()))){
+        if(Hybrid.explicit(input.command()) || (Hybrid.enabled(this) && Hybrid.complex(input.command()))
+                || (HarnessService.live!=null && HarnessService.live.continuingChat(input.command()))){
             askCloud(input.command(),spoken);return;
         }
         MailDraft draft=MailDraft.parse(input.command());

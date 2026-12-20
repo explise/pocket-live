@@ -40,6 +40,8 @@ Android forwards a request to a compatible Clock app. The app can show its own U
 
 ## Memory and follow-ups
 
+- For a quick follow-up, ask “Name a planet with rings” and then “Tell me more”. Pocket Live can include the last three cloud exchanges in later requests to the same provider in the same window. Each expires after three minutes. Screen-based replies are reused only with matching screen content and sharing enabled. Say “Clear conversation” or close the floating bar to erase this temporary history. Saved facts stay in Memory.
+
 - Say “Keep listening” in the floating bar for voice follow-ups in the same unlocked window for up to 90 seconds. Say “Stop listening” to end the session.
 - After confirming a visual choice, say “Remember this selection” within 30 seconds. You have two minutes to ask “What's my saved choice?” or “Draft an email from my saved selection”. Say “Forget my saved selection” to clear it sooner.
 - For a fact that should survive a restart, try “Remember that my project is Atlas”, “What is my project?” and “Update memory project to Nova”. Say “Draft an email from memory project” to review an unsent draft. Open **Memory** on the home screen to review or delete entries.

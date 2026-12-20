@@ -46,9 +46,14 @@ final class GoGateway {
         if(text.isEmpty() || text.length()>1800 || Hybrid.sensitive(text))throw new JSONException("draft");
         return text;
     }
-    String call(Context ctx,String session,String goal,String excerpt)throws Exception {
+    private final GoCredential.Binding plannerBinding;
+    GoGateway(){this(null);}
+    GoGateway(GoCredential.Binding expected){plannerBinding=expected;}
+    String call(Context ctx,String session,String goal,String excerpt,
+                java.util.List<java.util.Map<String,String>> recent)throws Exception {
         check();
         JSONObject input=new JSONObject().put("request",goal);
+        if(excerpt==null && !recent.isEmpty())input.put("recent",new JSONArray(recent));
         if(excerpt!=null)input.put("evidence",new JSONArray().put(excerpt));
         String prompt=read(ctx.getAssets().open(excerpt==null?"planner.txt":"writer.txt"),16384);
         return complete(session,prompt,input,ctx);
@@ -72,7 +77,8 @@ final class GoGateway {
     }
     private String complete(String session,String prompt,JSONObject input,Context ctx)throws Exception{
         SharedPreferences prefs=Hybrid.prefs(ctx);
-        GoCredential.Binding binding=GoCredential.binding(prefs);
+        GoCredential.Binding binding=plannerBinding==null?GoCredential.binding(prefs):plannerBinding;
+        if(binding!=null && !GoCredential.current(prefs,binding))throw new SecurityException();
         if(binding==null || !Hybrid.enabled(ctx) || (input.has("evidence") && !Hybrid.visualAllowed(ctx)))throw new SecurityException();
         JSONArray messages=new JSONArray()
             .put(new JSONObject().put("role","system").put("content",prompt))

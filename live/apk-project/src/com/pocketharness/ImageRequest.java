@@ -10,6 +10,7 @@ final class ImageRequest {
         "(?:([\\p{L}0-9 -]{1,70}) )?(?:image|picture|photo|pic|thumbnail)(?: (?:of |number )?([\\p{L}0-9 -]{1,70}))?)$");
     private static final List<String> ORDER=Arrays.asList("first","second","third","fourth","fifth","sixth","seventh","eighth","ninth","tenth");
     private static final List<String> NUMBERS=Arrays.asList("one","two","three","four","five","six","seven","eight","nine","ten");
+    String expectedDigest="";
     private final String description;
     private ImageRequest(String description){this.description=description;}
 

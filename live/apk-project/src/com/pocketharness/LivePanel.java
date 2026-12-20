@@ -16,6 +16,38 @@ import com.pocketharness.live.HarnessService.Node;
 
 /** Lives with the accessibility service, independent of the chat activity. */
 final class LivePanel {
+    private String imageSource="", imageDigest="";
+    private long imageUntil;
+    void rememberPictures(ScreenBinding screen){
+        imageSource=screen.window;
+        imageDigest=screen.digest;
+        imageUntil=SystemClock.elapsedRealtime()+RecentTurns.TTL;
+    }
+    private String takePictureContext(String text){
+        boolean same=SystemClock.elapsedRealtime()<imageUntil && imageSource.equals(window());
+        imageUntil=0;
+        return same && text.matches("(?i)(?:please )?(?:click|tap|open|select)(?: on)? (?:the )?(?:first|second|third|fourth|fifth|last|[1-9](?:st|nd|rd|th)?) one[.!?]?")?imageDigest:"";
+    }
+    final RecentTurns recent=new RecentTurns();
+    String conversationScope(GoCredential.Binding b,String window){
+        return b==null || window.isEmpty()?"":b.provider+"/"+b.consentRevision+"/"+window;
+    }
+    boolean continuingChat(String text){
+        if(!RecentTurns.followUp(text) || !Hybrid.enabled(service))return false;
+        String source=conversationScope(GoCredential.binding(Hybrid.prefs(service)),window());
+        long now=SystemClock.elapsedRealtime();
+        return recent.visual(source,now) || !recent.read(source,"",now).isEmpty();
+    }
+    void rememberExchange(String source,String request,String answer,String digest){
+        recent.add(source,request,answer,digest,SystemClock.elapsedRealtime());
+        ui.postDelayed(expireConversation,RecentTurns.TTL);
+    }
+    private final Runnable expireConversation=()->recent.expire(SystemClock.elapsedRealtime());
+    void clearConversation(){
+        ui.removeCallbacks(expireConversation);
+        imageUntil=0;recent.clear();context.clear();forgetQuestion();pending.clear();endTalk();
+        reset();visualSession.beginUtterance("stop",false);idle("Conversation cleared.");
+    }
     final long id = System.nanoTime();
     private final HarnessService service;
     private final WindowManager wm;
@@ -564,6 +596,8 @@ final class LivePanel {
     void close() {
         BrightnessControl.cancel();
         endTalk();
+        ui.removeCallbacks(expireConversation);
+        recent.clear();
         if(visualSession!=null)visualSession.close();
         reset();
         marker.clear();
@@ -846,6 +880,7 @@ final class LivePanel {
         String text=field.command();
         defocus();
         fieldText("");
+        if(RecentTurns.clearCommand(Hybrid.strip(text))){clearConversation();return;}
         if(answering()){
             questionTurn++;stopLocalSpeech();rules.reset();stopVoice();
             if(VisualPlanner.offlineCommand(Hybrid.strip(text))){
@@ -1092,17 +1127,21 @@ final class LivePanel {
         working(excerpt==null?"Asking DeepSeek":"Writing with DeepSeek");
         Journey cardHost=new Journey(token,new ScreenGoal("DeepSeek","","Review"),"");
         ui.postDelayed(()->{if(cardHost.current())idle("DeepSeek timed out.");},22000);
-        GoGateway gateway=new GoGateway();
+        GoCredential.Binding bound=GoCredential.binding(Hybrid.prefs(service));
+        if(bound==null){idle("Enable DeepSeek in Pocket Live first.");return;}
+        String scope=conversationScope(bound,origin);
+        List<Map<String,String>> history=excerpt==null?recent.read(scope,"",SystemClock.elapsedRealtime()):Collections.emptyList();
+        GoGateway gateway=new GoGateway(bound);
         pendingGateway=gateway;
         CLOUD.execute(()->{
             if(!cardHost.current())return;
             try{
-                Hybrid result=new Hybrid(request,gateway.call(service,session,request,excerpt),excerpt!=null);
+                Hybrid result=new Hybrid(request,gateway.call(service,session,request,excerpt,history),excerpt!=null);
                 ScreenGoal task=result.task;
                 String pkg=task==null?null:Offline.resolve(service,task);
                 ui.post(()->{
                     if(!cardHost.current())return;
-                    if(!Hybrid.enabled(service) || !origin.equals(window()) ||
+                    if(!GoCredential.current(Hybrid.prefs(service),bound) || !Hybrid.enabled(service) || !origin.equals(window()) ||
                         service.getSystemService(KeyguardManager.class).isKeyguardLocked()){
                         idle("Screen changed. Try again.");return;
                     }
@@ -1133,7 +1172,10 @@ final class LivePanel {
                             boolean opened=MailComposer.open(service,new MailDraft("",result.title,result.body),mailApp);
                             if(opened)HarnessService.stopLive();else idle("No mail app available.");
                         });
-                    }else present(new LiveReply("DeepSeek","Answer",result.body,-1));
+                    }else{
+                        if(excerpt==null)rememberExchange(scope,request,result.body,"");
+                        present(new LiveReply("DeepSeek","Answer",result.body,-1));
+                    }
                 });
             }catch(Exception e){
                 ui.post(()->{if(cardHost.current())idle(e instanceof org.json.JSONException
@@ -1919,7 +1961,15 @@ final class LivePanel {
     }
     private void begin(String text,boolean spoken) {
         if(!spoken)endTalk();
+        String previousPictures=takePictureContext(text);
         if(visualSession.beginUtterance(text,spoken)) return;
+        if(!previousPictures.isEmpty()){
+            AppGoal follow=AppGoal.parse(text.replaceFirst("(?i) one[.!?]?$"," picture"));
+            if(follow!=null && follow.image!=null){
+                follow.image.expectedDigest=previousPictures;
+                pursue(follow,spoken);return;
+            }
+        }
         if(BoardActivity.reviewNotes(service,text,null,spoken)){idle("");return;}
         ContactDraft contact=ContactDraft.parse(text);
         if(contact!=null){
@@ -1944,6 +1994,7 @@ final class LivePanel {
         }
         String handled=AssistantActions.handle(service,text,spoken);
         if(handled!=null){endTalk();idle(handled);return;}
+        if(continuingChat(text)){cloud(text,spoken);return;}
         if(visualSession.routeEarly(text,spoken)) return;
         MarkorFlow.cancel();
         if(MarkorFlow.start(service,text))return;

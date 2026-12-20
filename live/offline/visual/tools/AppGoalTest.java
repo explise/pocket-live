@@ -123,7 +123,35 @@ public final class AppGoalTest {
         assert AppGoal.route("Open YouTube and search for the second image",true).image==null;
     }
 
+    private static void recentTurns(){
+        RecentTurns turns=new RecentTurns();
+        for(int i=0;i<4;i++)turns.add("chat","q"+i,"a"+i,"",i*1000);
+        List<Map<String,String>> recent=turns.read("chat","",4000);
+        assert recent.size()==3;
+        assert recent.get(0).get("request").equals("q1");
+        assert recent.get(2).get("answer").equals("a3");
+        assert turns.read("chat","",181000).size()==2;
+        turns.add("chat","Which option?","Green","screenA",181001);
+        assert turns.visual("chat",181002);
+        assert turns.read("chat","screenA",181003).size()==3;
+        assert turns.read("chat","screenB",181003).size()==2;
+        assert turns.read("chat","",181003).size()==2;
+        assert turns.read("another provider","",181004).isEmpty();
+        assert turns.read("chat","screenA",181005).isEmpty();
+        turns.add("chat","Hello","Hi","",181006);
+        turns.add("chat","Contact me","name@example.com","",181007);
+        assert turns.read("chat","",181008).isEmpty();
+        turns.add("chat","Hello","Hi","",181009);
+        turns.clear();
+        assert turns.read("chat","",181010).isEmpty();
+        assert RecentTurns.clearCommand("Clear conversation.");
+        assert RecentTurns.followUp("Make it shorter");
+        assert RecentTurns.followUp("Tell me more");
+        assert !RecentTurns.followUp("Open Camera");
+    }
+
     public static void main(String[] args)throws Exception{
+        recentTurns();
         pictures();
         modelLoop();
         clarification();

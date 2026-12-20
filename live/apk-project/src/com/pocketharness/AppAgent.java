@@ -62,6 +62,7 @@ final class AppAgent {
             if(!current()){finish("Unlock your phone first.");return;}
             if(Hybrid.sensitive(goal.request)){finish("Keep private codes out of app tasks.");return;}
             if(goal.image!=null){
+                pictureDigest=goal.image.expectedDigest;
                 questionWindow=ScreenCapture.activeWindow(service);
                 pkg=ScreenCapture.packageOf(questionWindow);
                 if(pkg.isEmpty() || pkg.equals(service.getPackageName()) || pkg.matches("(?i).*(bank|wallet|payment|password|authenticator|systemui|permissioncontroller).*")){
@@ -345,7 +346,9 @@ final class AppAgent {
                     }finally{root.recycle();}
             }
         }catch(RuntimeException blocked){dispatched=false;}
-        if(goal.image!=null){finish(dispatched?"Tapped the picture.":"I couldn’t tap that picture.");return;}
+        if(goal.image!=null){
+            if(dispatched)panel.rememberPictures(screen);
+            finish(dispatched?"Tapped the picture.":"I couldn’t tap that picture.");return;}
         previous=screen.digest;
         trace.executed(step,screen,dispatched);
         if(provider==null)goal.record(step.tool.equals("search_app")?"search":step.tool.equals("scroll")?"scroll":step.id,screen,dispatched);
