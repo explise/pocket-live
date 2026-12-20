@@ -72,11 +72,11 @@ final class VisualSurface {
         return RENDERERS.containsKey(type);
     }
 
-    private static final int CARD_TOP = 0xff1e2729, CARD_BOTTOM = 0xff101516;
-    private static final int CARD_STROKE = 0xff34474a;
-    private static final int TEXT = 0xfff3f7f6, MUTED = 0xff9fb0af, MINT = 0xff9cefdc, MINT_DIM = 0xff58cbb6;
-    private static final int WARM = 0xffffe2bd, ROW_BG = 0xff192325, ROW_STROKE = 0xff2a393c;
-    private static final int WIN_BG = 0xff12342e, WIN_STROKE = 0xff4bd3ba, TIE_BG = 0xff2b2c21, TIE_STROKE = 0xffc9b374;
+    private static final int CARD_TOP = 0xff222329, CARD_BOTTOM = 0xff131519;
+    private static final int CARD_STROKE = 0xff42454c;
+    private static final int TEXT = 0xfff3f7f6, MUTED = 0xffb3b9c1, MINT = 0xff9cefdc, MINT_DIM = 0xff58cbb6;
+    private static final int WARM = 0xffffe2bd, ROW_BG = 0xff282a31, ROW_STROKE = 0xff393c44;
+    private static final int WIN_BG = 0xff173b37, WIN_STROKE = 0xff52cbb2, TIE_BG = 0xff2b2c21, TIE_STROKE = 0xffc9b374;
     private static final int INK = 0xff0f1716;
 
     private final HarnessService service;
@@ -107,7 +107,9 @@ final class VisualSurface {
         this.wm = service.getSystemService(WindowManager.class);
         this.style = new LiveStyle(service);
         card = new BoundedScrollView(service);
-        card.setVerticalScrollBarEnabled(false);
+        card.setVerticalScrollBarEnabled(true);
+        card.setScrollBarStyle(View.SCROLLBARS_INSIDE_OVERLAY);
+        card.setClipToOutline(true);
         card.setFillViewport(false);
         GradientDrawable shell = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{CARD_TOP, CARD_BOTTOM});
         shell.setCornerRadius(dp(26));
@@ -216,7 +218,7 @@ final class VisualSurface {
         pinParams.clear();
         placedPinRects.clear();
         try {
-            card.animate().cancel();
+            marks.animate().cancel();
             if (marksAttached) wm.removeViewImmediate(marks);
         } catch (RuntimeException ignored) {}
         marksAttached = false;
@@ -344,7 +346,16 @@ final class VisualSurface {
         card.measure(specW, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         int height = card.getMeasuredHeight();
         List<Rect> targets = placementTargets();
-        int y = placeY(horizontal, height, targets, dp(104));
+        // Prefer a slot clear of all compared source rows, even those without a winner mark.
+        List<Rect> preferred = new ArrayList<>(targets);
+        if (plan.compare() != null) for (VisualPlan.RowValue row : plan.compare().rows) {
+            ScreenBinding.Anchor a = binding.anchor(row.id);
+            if (a == null) continue;
+            Rect bounds = new Rect(a.x1, a.y1, a.x2, a.y2);
+            if (bounds.intersect(safeRect) && !preferred.contains(bounds)) preferred.add(bounds);
+        }
+        int y = placeY(horizontal, height, preferred, dp(104));
+        if (y < 0 && preferred.size() != targets.size()) y = placeY(horizontal, height, targets, dp(104));
         if (y < 0 && allowCollapse && !plan.marksOnly()) {
             // Keep the full content scrollable inside the largest free slot before collapsing to a title.
             int gap = plan.arrow() != null ? dp(24) : dp(10);
@@ -494,9 +505,9 @@ final class VisualSurface {
 
     private TextView eyebrow() {
         String source = binding == null ? "" : appLabel(binding.window);
-        TextView view = style.label(("POCKET LIVE  ·  " + source).toUpperCase(Locale.ROOT), 11, MINT);
+        TextView view = style.label(source.isEmpty() ? "Pocket Live" : source, 14, MUTED);
         view.setTypeface(style.font(true));
-        view.setLetterSpacing(0.085f);
+        view.setLetterSpacing(-0.008f);
         view.setSingleLine(true);
         view.setEllipsize(android.text.TextUtils.TruncateAt.END);
         view.setIncludeFontPadding(false);
@@ -504,6 +515,7 @@ final class VisualSurface {
     }
 
     private void buildContent(boolean compact) {
+        card.scrollTo(0, 0);
         if (content != null) card.removeView(content);
         content = new LinearLayout(service);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -522,15 +534,19 @@ final class VisualSurface {
         if (listener != null) {
             ImageButton voice = style.icon(R.drawable.ic_mic, "Ask by voice", false);
             voice.setColorFilter(MINT);
+            voice.setBackground(new RippleDrawable(ColorStateList.valueOf(0x40a5efdd),
+                style.surface(0x163cdbc1, 24), null));
             voice.setOnClickListener(v -> { if (listener != null) listener.onVoiceRequested(); });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(44), dp(44));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(48), dp(48));
             lp.leftMargin = dp(4);
             header.addView(voice, lp);
         }
         ImageButton close = style.icon(R.drawable.ic_stop_live, "Dismiss visual", false);
-        close.setColorFilter(TEXT);
+        close.setColorFilter(MUTED);
+        close.setBackground(new RippleDrawable(ColorStateList.valueOf(0x32ffffff),
+            style.surface(0x01000000, 24), null));
         close.setOnClickListener(v -> { if (listener != null) listener.onDismissRequested(); });
-        header.addView(close, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        header.addView(close, new LinearLayout.LayoutParams(dp(48), dp(48)));
         content.addView(header);
 
         if (plan.marksOnly()) {
@@ -549,8 +565,9 @@ final class VisualSurface {
             TextView title = text(service, style, titleText, 23, TEXT, true);
             title.setLetterSpacing(-0.022f);
             title.setLineSpacing(dp(1), 1.02f);
-            title.setPadding(0, dp(9), 0, dp(4));
-            title.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+            title.setPadding(0, dp(5), 0, dp(4));
+            if (Build.VERSION.SDK_INT >= 28) title.setAccessibilityHeading(true);
+            // The card already announces its summary once on presentation.
             content.addView(title);
             if (!bodyText.isEmpty()) {
                 TextView body = style.label(bodyText, 15, MUTED);
@@ -593,13 +610,13 @@ final class VisualSurface {
     }
 
     private String derivedBody() {
-        if (plan.question() != null) return "Tap a row or say its number.";
+        if (plan.question() != null) return "Say the number next to your choice.";
         if (plan.compare() != null) {
             VisualPlan.Compare compare = plan.compare();
-            if (compare.tie) return "Tie — no single best option.";
-            if (compare.duration()) return "Longest option is marked. Durations computed on this device.";
-            if (compare.time()) return "Earliest option is marked. Times compared on this device.";
-            return "Lowest value is marked. Amounts computed on this device.";
+            if (compare.tie) return "The marked options are tied.";
+            if (compare.duration()) return (compare.direction.equals("shortest") ? "Shortest" : "Longest") + " option is marked. Durations computed on this device.";
+            if (compare.time()) return (compare.direction.equals("latest") ? "Latest" : "Earliest") + " option is marked. Times compared on this device.";
+            return VisualPlan.PER_LITRE.equals(compare.basis) ? "Compared for one litre each." : "Compared by full price.";
         }
         if (plan.timeline() != null) return "Order computed on this device from visible evidence.";
         if (plan.chart() != null) {
@@ -628,6 +645,29 @@ final class VisualSurface {
         }
     }
 
+    // Preserve names and numbers independently when zoom or long currency values crowd a row.
+    private void addValues(LinearLayout row, LinearLayout labels, LinearLayout values) {
+        int rowWidth = Math.min(dp(440), safeRect.width() - dp(20)) - content.getPaddingLeft()
+            - content.getPaddingRight() - row.getPaddingLeft() - row.getPaddingRight();
+        values.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        int rankWidth = row.getChildCount() > 1 ? dp(32) : 0;
+        if (values.getMeasuredWidth() + rankWidth + sp(82) > rowWidth) {
+            LinearLayout block = new LinearLayout(service);
+            block.setOrientation(LinearLayout.VERTICAL);
+            row.removeView(labels);
+            block.addView(labels, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            values.setGravity(Gravity.START);
+            values.setPadding(labels.getPaddingLeft(), dp(5), 0, 0);
+            TextView number = (TextView) values.getChildAt(0);
+            number.setSingleLine(false);
+            number.setGravity(Gravity.START);
+            block.addView(values, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            row.addView(block, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        } else {
+            row.addView(values, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+    }
+
     private void addCompare(LinearLayout parent, VisualPlan.Compare compare) {
         boolean perLitre = VisualPlan.PER_LITRE.equals(compare.basis);
         boolean duration = compare.duration();
@@ -637,8 +677,8 @@ final class VisualSurface {
         String currency = compare.rows.isEmpty() ? "USD" : compare.rows.get(0).currency;
         VisualPlan.RowValue winner = compare.winnerId == null ? null : compare.row(compare.winnerId);
         VisualPlan.RowValue highest = compare.highestId == null ? null : compare.row(compare.highestId);
-        String badgeText = compare.tie ? "TIE" : duration ? "LONGEST" : time ? "EARLIEST" : "LOWEST";
-        String roleText = compare.tie ? "tie" : duration ? "longest" : time ? "earliest" : "lowest";
+        String badgeText = compare.tie ? "TIE" : compare.direction.toUpperCase(Locale.ROOT);
+        String roleText = compare.tie ? "tie" : compare.direction;
         LinearLayout box = new LinearLayout(service);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(0, dp(12), 0, 0);
@@ -647,11 +687,13 @@ final class VisualSurface {
             LinearLayout item = new LinearLayout(service);
             item.setOrientation(LinearLayout.HORIZONTAL);
             item.setGravity(Gravity.CENTER_VERTICAL);
-            item.setPadding(dp(12), dp(9), dp(12), dp(9));
+            item.setPadding(dp(12), dp(8), dp(12), dp(8));
             item.setMinimumHeight(dp(54));
-            GradientDrawable bg = style.surface(best ? (compare.tie ? TIE_BG : WIN_BG) : ROW_BG, 16);
-            bg.setStroke(dp(1), best ? (compare.tie ? TIE_STROKE : WIN_STROKE) : ROW_STROKE);
-            item.setBackground(bg);
+            if (best) {
+                GradientDrawable bg = style.surface(compare.tie ? TIE_BG : WIN_BG, 15);
+                bg.setStroke(dp(1), compare.tie ? TIE_STROKE : WIN_STROKE);
+                item.setBackground(bg);
+            }
             LinearLayout labels = new LinearLayout(service);
             labels.setOrientation(LinearLayout.VERTICAL);
             TextView name = text(service, style, row.displayName(), 15, TEXT, true);
@@ -671,6 +713,7 @@ final class VisualSurface {
             values.setGravity(Gravity.END);
             values.setPadding(dp(8), 0, 0, 0);
             TextView amount = text(service, style, row.shownText, 19, best ? (compare.tie ? WARM : MINT) : TEXT, true);
+            amount.setFontFeatureSettings("tnum");
             amount.setSingleLine(true);
             amount.setGravity(Gravity.END);
             values.addView(amount, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -686,7 +729,7 @@ final class VisualSurface {
                 badgeLp.gravity = Gravity.END;
                 values.addView(badge, badgeLp);
             }
-            item.addView(values, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            addValues(item, labels, values);
             item.setContentDescription(row.displayName() + ", " + row.shownText
                 + (best ? ", " + roleText : "") + ", evidence " + row.evidence);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -696,25 +739,27 @@ final class VisualSurface {
         String noteText;
         int noteColor = compare.tie ? WARM : MINT;
         if (compare.tie) {
-            String tieAmount = compare.rows.isEmpty() ? "" : compare.rows.get(0).shownText;
-            if (!temporal) tieAmount = VisualPlan.money(compare.rows.get(0).shown, currency) + unit;
+            VisualPlan.RowValue best = compare.row(compare.lowestIds.get(0));
+            String tieAmount = best.shownText;
+            if (!temporal) tieAmount = VisualPlan.money(best.shown, currency) + unit;
             noteText = "Tie at " + tieAmount + " — no single winner.";
         } else if (winner == null) {
             noteText = "Values computed on this device.";
         } else if (duration) {
-            noteText = winner.displayName() + " is " + compare.savingText + " longer"
-                + (highest != null && highest.id != winner.id ? " than " + highest.displayName() : "") + ".";
+            noteText = winner.displayName() + " is " + compare.savingText + (compare.direction.equals("shortest") ? " shorter" : " longer")
+                + (highest != null && !highest.id.equals(winner.id) ? " than " + highest.displayName() : "") + ".";
         } else if (time) {
-            noteText = winner.displayName() + " is " + compare.savingText + " earlier"
-                + (highest != null && highest.id != winner.id ? " than " + highest.displayName() : "") + ".";
+            noteText = winner.displayName() + " is " + compare.savingText + (compare.direction.equals("latest") ? " later" : " earlier")
+                + (highest != null && !highest.id.equals(winner.id) ? " than " + highest.displayName() : "") + ".";
         } else {
             noteText = winner.displayName() + " saves " + compare.savingText + unit
-                + (highest != null && highest.id != winner.id ? " versus " + highest.displayName() : "") + ".";
+                + (highest != null && !highest.id.equals(winner.id) ? " versus " + highest.displayName() : "") + ".";
         }
-        TextView note = style.label(noteText, 13, noteColor);
-        note.setPadding(dp(3), dp(2), dp(3), 0);
+        // Lead with the result so it is visible before scrolling through evidence.
+        TextView note = text(service, style, noteText, 15, noteColor, true);
+        note.setPadding(0, 0, 0, dp(9));
         note.setLineSpacing(dp(1), 1.06f);
-        box.addView(note);
+        box.addView(note, 0);
         parent.addView(box, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
@@ -730,12 +775,11 @@ final class VisualSurface {
             item.setGravity(Gravity.CENTER_VERTICAL);
             item.setPadding(dp(10), dp(9), dp(12), dp(9));
             item.setMinimumHeight(dp(54));
-            GradientDrawable bg = style.surface(entry.rank <= 2 && !entry.tied ? WIN_BG : ROW_BG, 16);
-            bg.setStroke(dp(1), entry.rank <= 2 && !entry.tied ? WIN_STROKE : ROW_STROKE);
-            item.setBackground(bg);
+            if (entry.rank == 1) item.setBackground(style.surface(entry.tied ? TIE_BG : WIN_BG, 15));
             TextView rank = style.label(entry.tied ? entry.rank + "=" : String.valueOf(entry.rank), 14, MINT);
             rank.setTypeface(style.font(true));
             rank.setGravity(Gravity.CENTER);
+            rank.setBackground(style.surface(entry.tied ? TIE_BG : ROW_BG, 18));
             item.addView(rank, new LinearLayout.LayoutParams(dp(32), dp(32)));
             LinearLayout labels = new LinearLayout(service);
             labels.setOrientation(LinearLayout.VERTICAL);
@@ -757,6 +801,7 @@ final class VisualSurface {
             values.setGravity(Gravity.END);
             TextView value = text(service, style, entry.valueText, 17, MINT, true);
             value.setSingleLine(true);
+            value.setFontFeatureSettings("tnum");
             value.setGravity(Gravity.END);
             values.addView(value);
             if (entry.tied) {
@@ -771,7 +816,7 @@ final class VisualSurface {
                 badgeLp.gravity = Gravity.END;
                 values.addView(badge, badgeLp);
             }
-            item.addView(values, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            addValues(item, labels, values);
             item.setContentDescription("Rank " + entry.rank + (entry.tied ? " tie" : "") + ", " + entry.name
                 + ", " + entry.valueText + ", evidence " + entry.evidence);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -937,12 +982,14 @@ final class VisualSurface {
         private String arrowLabel = "";
         private boolean hasArrow;
         private float[] arrowHead = new float[0];
-        private int density, safeLeft, safeTop, safeRight, safeBottom;
+        private int safeLeft, safeTop, safeRight, safeBottom;
+        private float density;
+        private final List<Rect> occupied = new ArrayList<>();
 
         MarkLayer(Context context) {
             super(context);
             style = (context instanceof HarnessService) ? new LiveStyle(context) : null;
-            density = Math.round(context.getResources().getDisplayMetrics().density);
+            density = context.getResources().getDisplayMetrics().density;
             setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
             setFocusable(false);
             stroke.setStyle(Paint.Style.STROKE);
@@ -967,6 +1014,7 @@ final class VisualSurface {
 
         void reset() {
             highlights.clear();
+            occupied.clear();
             arrowLabelRect.setEmpty();
             arrowTarget.setEmpty();
             arrowPath.reset();
@@ -991,7 +1039,11 @@ final class VisualSurface {
 
         void configure(VisualPlan plan, ScreenBinding binding, Rect card, Rect safe, int width, int height) {
             reset();
-            density = getResources().getDisplayMetrics().density < 1 ? 1 : Math.round(getResources().getDisplayMetrics().density);
+            density = getResources().getDisplayMetrics().density;
+            for (ScreenBinding.Anchor a : binding.anchors) {
+                Rect bounds = new Rect(a.x1, a.y1, a.x2, a.y2);
+                if (bounds.intersect(safe) && bounds.height() < safe.height()/2) occupied.add(bounds);
+            }
             this.cardRect.set(card);
             safeLeft = safe.left; safeTop = safe.top; safeRight = safe.right; safeBottom = safe.bottom;
             if (plan.highlight() != null) {
@@ -1023,7 +1075,7 @@ final class VisualSurface {
         private void computeArrow(Rect target) {
             arrowPath.reset();
             float tcX = target.exactCenterX(), tcY = target.exactCenterY();
-            if (cardRect.isEmpty() || target.contains((int) tcX, (int) tcY) || Rect.intersects(cardRect, target)) {
+            if (cardRect.isEmpty() || Rect.intersects(cardRect, target)) {
                 // Card overlaps target (should be prevented): draw a short lead-in from above the target.
                 arrowPath.moveTo(tcX, Math.max(safeTop, target.top - dp(34)));
                 arrowPath.lineTo(tcX, Math.max(safeTop, target.top - dp(8)));
@@ -1046,7 +1098,8 @@ final class VisualSurface {
             if (length < 1d) { placeLabel(target); return; }
             double ux = vx / length, uy = vy / length;
             double rx = Math.max(1d, target.width() / 2d), ry = Math.max(1d, target.height() / 2d);
-            double exit = 1d / Math.sqrt((ux * ux) / (rx * rx) + (uy * uy) / (ry * ry));
+            // Intersect the target rectangle, not an ellipse inside it.
+            double exit = Math.min(rx / Math.abs(ux), ry / Math.abs(uy));
             float tipX = (float) (tcX - ux * (exit + dp(7)));
             float tipY = (float) (tcY - uy * (exit + dp(7)));
             // A gentle arc keeps the line clear of the card and easy to follow.
@@ -1074,8 +1127,9 @@ final class VisualSurface {
 
         private void placeLabel(Rect target) {
             float textWidth = labelText.measureText(arrowLabel);
-            int w = Math.min(safeRight - safeLeft - dp(8), (int) Math.ceil(textWidth) + dp(18));
-            int h = dp(26);
+            int w = (int) Math.ceil(textWidth) + dp(18);
+            if (w > safeRight - safeLeft - dp(8)) return;
+            int h = Math.max(dp(26), (int) Math.ceil(labelText.descent() - labelText.ascent()) + dp(8));
             int cx = target.centerX() - w / 2;
             int cyAbove = target.top - dp(3) - h;
             int cyBelow = target.bottom + dp(6);
@@ -1094,17 +1148,13 @@ final class VisualSurface {
                 int shiftY = candidate.top < safe.top + dp(4) ? safe.top + dp(4) - candidate.top
                     : candidate.bottom > safe.bottom - dp(4) ? safe.bottom - dp(4) - candidate.bottom : 0;
                 candidate.offset(shiftX, shiftY);
-                if (Rect.intersects(candidate, inflatedTarget) || Rect.intersects(candidate, cardRect)) continue;
+                if (!safe.contains(candidate) || Rect.intersects(candidate, inflatedTarget)
+                        || Rect.intersects(candidate, cardRect) || hitsAny(candidate, occupied, dp(2))) continue;
                 best = candidate;
                 break;
             }
-            if (best == null) {
-                best = new Rect(cx, cyAbove, cx + w, cyAbove + h);
-                int shiftX = best.left < safe.left + dp(4) ? safe.left + dp(4) - best.left
-                    : best.right > safe.right - dp(4) ? safe.right - dp(4) - best.right : 0;
-                int shiftY = best.top < safe.top + dp(4) ? safe.top + dp(4) - best.top : 0;
-                best.offset(shiftX, shiftY);
-            }
+            // Never put a winning label on another product when rows are adjacent.
+            if (best == null) return;
             arrowLabelRect.set(best);
         }
 
