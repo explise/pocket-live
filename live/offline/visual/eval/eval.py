@@ -65,6 +65,31 @@ class Device:
         self._last_events = max(self._last_events, len(rows))
         return rows
 
+    def prepare_harness(self):
+        # Only reset a disposable emulator running the isolated test transport.
+        if not self.serial.startswith("emulator-") or self.sh("getprop ro.hardware").strip() not in ("ranchu", "goldfish"):
+            raise RuntimeError("A disposable emulator is required")
+        if "-visualtest" not in self.sh(f"dumpsys package {APP} | grep versionName"):
+            raise RuntimeError("Install the visual test APK before running this suite")
+        self.dismiss_permission()
+        if self.sh(f"pm clear {APP}").strip() != "Success":
+            raise RuntimeError("Unable to reset the visual test APK")
+        self.broadcast("setup", direct=False)
+        service = f"{APP}/{APP}.HarnessService"
+        # Android can remove the binding asynchronously after a package reset.
+        for _ in range(3):
+            current = self.sh("settings get secure enabled_accessibility_services").strip()
+            services = [s for s in current.split(":") if s and s != "null" and s != service]
+            enabled = shlex.quote(":".join(services + [service]))
+            self.sh(f"settings put secure enabled_accessibility_services {enabled}")
+            self.sh("settings put secure accessibility_enabled 1")
+            try:
+                self.wait_state(lambda state: state.get("service"), 4, "service binding")
+                return
+            except AssertionError:
+                continue
+        raise AssertionError("Accessibility did not bind after reset")
+
     def event_mark(self):
         return len(self.events())
 
@@ -105,8 +130,8 @@ class Device:
     def wait_state(self, pred, timeout=8.0, msg="state"):
         return self.wait(lambda: (lambda s: s if pred(s) else None)(self.state()), timeout, msg=msg)
 
-    def wait_event(self, pred, timeout=8.0, msg="event"):
-        base = len(self.events())
+    def wait_event(self, pred, timeout=8.0, msg="event", since=None):
+        base = len(self.events()) if since is None else since
         def fresh():
             for e in self.events()[base:]:
                 if pred(e):
@@ -480,11 +505,10 @@ def make_cases():
         d.screenshot("08-ask")
 
         # 09: actual decoded speech through the voice-final path.
-        remote = f"{DEV_DIR}/voice-second.pcm"
-        d.push(HERE / "fixtures/voice-second.pcm", remote)
         before = len(d.provider_events(mark))
-        d.broadcast("voice_pcm", path=remote)
-        decoded = d.wait_event(lambda e: e.get("type") == "voice_decoded", 12, "voice decoded")
+        clip_mark = d.event_mark()
+        d.broadcast("voice_pcm")
+        decoded = d.wait_event(lambda e: e.get("type") == "voice_decoded", 12, "voice decoded", since=clip_mark)
         transcript = decoded.get("transcript", "").strip().lower()
         check("second one" in transcript, f"unexpected Vosk transcript: {transcript!r}")
         st = d.wait_state(lambda s: "Express" in (s.get("selected") or "") and not s.get("choiceActive"), 6, "choice confirmed")
@@ -526,9 +550,8 @@ def make_cases():
         check(st.get("selected") == "", "no selection after reorder")
         check(not st.get("marks"), "no marks after reorder")
         before = len(d.provider_events(0))
-        d.sh(f"rm -f {DEV_DIR}/voice-second.pcm", check=False)
-        d.push(HERE / "fixtures/voice-second.pcm", f"{DEV_DIR}/voice-second.pcm")
-        d.broadcast("voice_pcm", path=f"{DEV_DIR}/voice-second.pcm")
+        clip_mark = d.event_mark()
+        d.broadcast("voice_pcm")
         time.sleep(1.6)
         st = d.state()
         check((st.get("selected") or "") == "", f"stale ordinal selected something: {st.get('selected')}")
@@ -543,8 +566,8 @@ def make_cases():
         d.start_live()
         d.request("Which trains get in before nine?")
         d.wait_state(lambda s: s.get("shown") is True and s.get("choiceActive") is True, 8, "ask shown")
-        d.push(HERE / "fixtures/voice-second.pcm", f"{DEV_DIR}/voice-second.pcm")
-        d.broadcast("voice_pcm", path=f"{DEV_DIR}/voice-second.pcm")
+        clip_mark = d.event_mark()
+        d.broadcast("voice_pcm")
         d.wait_state(lambda s: "Express" in (s.get("selected") or ""), 12, "selection")
         d.fixture("trainChange")
         st = d.wait_state(lambda s: s.get("shown") is False and not (s.get("selected") or ""), 5, "source change invalidated selection")
@@ -1237,9 +1260,9 @@ def make_cases():
         check(all(not rects_intersect(st["card"], m, -2) for m in st["marks"]), "ask card covers choices")
         d.screenshot("26-travel-ask")
 
-        d.push(HERE / "fixtures/voice-second.pcm", f"{DEV_DIR}/voice-second.pcm")
-        d.broadcast("voice_pcm", path=f"{DEV_DIR}/voice-second.pcm")
-        decoded = d.wait_event(lambda e: e.get("type") == "voice_decoded", 12, "voice decoded")
+        clip_mark = d.event_mark()
+        d.broadcast("voice_pcm")
+        decoded = d.wait_event(lambda e: e.get("type") == "voice_decoded", 12, "voice decoded", since=clip_mark)
         check("second one" in decoded.get("transcript", "").strip().lower(), f"transcript: {decoded}")
         st = d.wait_state(lambda s: "Express" in (s.get("selected") or "") and not s.get("choiceActive"), 6, "voice selected")
         check("Express · 08:45" in d.overlay_text(st), f"selection evidence: {d.overlay_text(st)}")
@@ -1269,8 +1292,8 @@ def make_cases():
         mark2 = d.event_mark()
         d.request("Which trains get in before nine?")
         d.wait_state(lambda s: s.get("shown") is True and s.get("choiceActive") is True, 8, "train ask shown")
-        d.push(HERE / "fixtures/voice-second.pcm", f"{DEV_DIR}/voice-second.pcm")
-        d.broadcast("voice_pcm", path=f"{DEV_DIR}/voice-second.pcm")
+        clip_mark = d.event_mark()
+        d.broadcast("voice_pcm")
         st = d.wait_state(lambda s: "Express" in (s.get("selected") or ""), 12, "external scenario selection")
         d.request("Draft an email to jo@example.test with that arrival time.")
         time.sleep(1.4)
@@ -1354,6 +1377,31 @@ def make_cases():
         d.screenshot("27-unknown-tool")
         return {"lookupRounds": 3, "repeatedStopped": True, "unknownRejected": True}
 
+    @case("28", "changed source blocks a delayed app launch and a fresh goal recovers")
+    def c28(d):
+        d.start_fixture("shopping")
+        d.start_live()
+        mark = d.event_mark()
+        d.hold()
+        try:
+            d.request("Find my itinerary in Travel Board and show the earliest arrival.")
+            d.wait_event(lambda e: e.get("type") == "entered", 6, "entered", since=mark)
+            d.fixture("price5")
+            time.sleep(0.45)
+        finally:
+            d.release_hold()
+        state = d.wait_state(lambda s: "screen changed" in (s.get("panel") or "").lower()
+                             and not s.get("pending"), 8, "stale launch stopped")
+        check("dev.pocket.fixture/" in d.foreground(), "left the source app after it changed")
+        evs = d.provider_events(mark)
+        check(len(evs) == 1 and '"navigate"' in evs[0].get("reply", ""), "no second round on stale evidence")
+        check(not state.get("shown") and not state.get("marks"), "stale reply left overlays")
+        d.screenshot("28-source-changed")
+        d.request("Which is cheaper per litre?")
+        d.wait_state(lambda s: s.get("shown") and not s.get("pending"), 8, "fresh goal recovered")
+        check(len(d.provider_events(mark)) == 2, "recovery used a fresh provider round")
+        return {"staleLaunchBlocked": True, "freshGoal": True}
+
     return cases
 
 
@@ -1364,15 +1412,7 @@ def main():
     ap.add_argument("--only", default="")
     args = ap.parse_args()
     d = Device(args.serial, args.out)
-    d.dismiss_permission()
-    # Clean slate for the harness state files and provider configuration.
-    d.sh("pm clear com.pocketharness.live >/dev/null 2>&1 || true", check=False)
-    time.sleep(0.5)
-    d.sh("settings delete secure enabled_accessibility_services", check=False)
-    time.sleep(0.35)
-    d.sh("settings put secure enabled_accessibility_services com.pocketharness.live/com.pocketharness.live.HarnessService")
-    d.sh("settings put secure accessibility_enabled 1")
-    time.sleep(1.4)
+    d.prepare_harness()
     d.start_fixture("shopping")
     d.broadcast("setup", direct=False)
     time.sleep(0.6)
@@ -1418,7 +1458,7 @@ def main():
         "suite": "visual-acceptance",
         "device": args.serial,
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        "build": "0.76.0-visualtest (isolated harness; scripted provider transport, no live network)",
+        "build": "0.79.0-visualtest (isolated harness; scripted provider transport, no live network)",
         "harness": "com.pocketharness.live -visualtest with test-only TestHook receiver",
         "executed": len(results),
         "passed": passed,

@@ -20,12 +20,7 @@ def main():
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     d = Device(args.serial, str(out))
-    d.dismiss_permission()
-    d.sh("pm clear com.pocketharness.live >/dev/null 2>&1 || true", check=False)
-    time.sleep(0.4)
-    d.sh("settings put secure enabled_accessibility_services com.pocketharness.live/com.pocketharness.live.HarnessService")
-    d.sh("settings put secure accessibility_enabled 1")
-    time.sleep(1.2)
+    d.prepare_harness()
     d.start_fixture("trains")
     d.broadcast("setup", direct=False)
     time.sleep(0.5)
@@ -37,12 +32,11 @@ def main():
     before_calls = len(d.provider_events(mark))
 
     pcm = HERE / "fixtures/voice-second.pcm"
-    remote = f"{DEV_DIR}/voice-second.pcm"
-    d.push(pcm, remote)
     time.sleep(0.2)
+    clip_mark = d.event_mark()
     t0 = time.time()
-    d.broadcast("voice_pcm", path=remote)
-    decoded = d.wait_event(lambda e: e.get("type") == "voice_decoded", 12, "voice decoded")
+    d.broadcast("voice_pcm")
+    decoded = d.wait_event(lambda e: e.get("type") == "voice_decoded", 12, "voice decoded", since=clip_mark)
     t_decoded = time.time()
     st = d.wait_state(lambda s: "Express" in (s.get("selected") or "") and not s.get("choiceActive"), 6,
                       "voice selection overlay")

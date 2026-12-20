@@ -17,7 +17,7 @@ import java.io.Writer;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
+import java.io.DataInputStream;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import org.json.JSONArray;
@@ -166,11 +166,18 @@ public final class TestHook extends BroadcastReceiver {
                     return;
                 }
                 case "voice_pcm": {
-                    final String path = intent.getStringExtra("path");
+                    final String path = "voice-second.pcm";
                     new Thread(() -> {
                         String transcript = "";
                         try {
-                            byte[] bytes = Files.readAllBytes(new File(path).toPath());
+                            byte[] bytes;
+                            try (DataInputStream clip = new DataInputStream(app.getAssets().open(path))) {
+                                int length = clip.available();
+                                if (length <= 0 || length > 320000 || length % 2 != 0)
+                                    throw new java.io.IOException("Invalid test clip");
+                                bytes = new byte[length];
+                                clip.readFully(bytes);
+                            }
                             short[] pcm = new short[bytes.length / 2];
                             ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcm);
                             try (SpeechStream r = new SpeechStream(Offline.speech(app))) {
