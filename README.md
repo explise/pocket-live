@@ -1,6 +1,6 @@
 # Pocket Live for Android
 
-Pocket Live gives Android an English voice and text command bar. You can set a timer from the home screen, open an app, or bring the bar over another app to find a control and act on it. The live build runs locally and has no Android Internet permission.
+Pocket Live gives Android an English voice and text command bar. You can set a timer from the home screen, open an app, or bring the bar over another app to find a control and act on it. Basic commands run locally. Version 0.76 adds optional cloud assistance through DeepSeek or OpenCode Go. With screen text enabled, the provider can receive visible labels from the current app.
 
 [Build Pocket Live](live/README.md#rebuild-and-verify) · [Supported commands](live/README.md#start-here) · [Floating controls](live/README.md#optional-floating-controls) · [Original Pocket Harness](#original-pocket-harness)
 
@@ -18,9 +18,9 @@ Voice input uses Vosk on the device. Typing works without microphone access. The
 
 ## Project status
 
-- **Android source** lives in [live/](live/). It includes the home screen, Quick Settings tile, draggable accessibility overlay, English command parser, voice input, recent screen references, Clock intents and local tests.
-- **Build** with JDK 17, Android SDK platform 35 and Build Tools 35.0.0. Run `cd live && bash build.sh` to produce `live/PocketHarness.apk`. The first build downloads checksum-verified public speech dependencies. The APK at the repository root belongs to the older app.
-- **Research** includes a separate desktop planner, an English encoder-decoder and a 10,000-request synthetic benchmark. The rule-based prototype matched 8,167 of 8,500 actionable plans on familiar benchmark templates but only 59 of 134 on a separate public-data check. These numbers measure desktop plans, not Android task completion. A small teacher pilot did not improve the broader results. Experimental checkpoints, datasets and training runs remain outside this release.
+- **Pocket Live 0.76** includes voice and typed commands, a floating accessibility overlay, screen highlights, visual comparisons, editable whiteboards and draft tools. Try these on synthetic examples first. Comparisons can misread multipacks and ambiguous times.
+- **Build from source** using the [Linux instructions](live/README.md#rebuild-and-verify). The build fetches public speech dependencies locally. Model weights, training data, signing keys and APKs are excluded from the current tree. Features requiring private models are unavailable in a clean checkout.
+- **Testing** covers command logic and visual tools. The device and fixture scripts support separate emulator checks. Hands-free performance across apps still needs testing.
 
 ## Original Pocket Harness
 
@@ -252,7 +252,7 @@ History (last 50 runs) and the chat transcript live in `SharedPreferences`.
 
 ## Install
 
-1. Grab [`PocketHarness.apk`](PocketHarness.apk) (or [build it](#build-from-source)).
+1. [Build the legacy APK from source](#build-from-source).
 2. Copy to your phone, tap it, allow "install unknown apps".
 3. Open the app and walk through onboarding: grant microphone; optionally enable
    the **Accessibility service** (screen control) and **Modify system settings**
@@ -291,7 +291,7 @@ build-tools 34.0.0) is fetched into `../toolchain/`:
 - `fetch-sdk-pieces.sh` is a fallback that pulls the SDK zips directly if
   `sdkmanager` misbehaves.
 - `npm run setup` / `npm run build` are wired up in `package.json`.
-- The signed APK is produced with the checked-in debug keystore.
+- The build creates a local debug key if needed. Treat the legacy key in Git history as public and never use it for releases.
 
 ## Testing
 
@@ -319,7 +319,7 @@ build-tools 34.0.0) is fetched into `../toolchain/`:
 
 ```text
 pocket-harness/
-├── PocketHarness.apk          # signed build
+├── PocketHarness.apk          # local build output
 ├── build.sh                   # aapt2 → javac → d8 → zipalign → apksigner
 ├── setup-toolchain.sh         # one-time SDK/JDK download
 ├── fetch-sdk-pieces.sh        # sdkmanager-free SDK fallback

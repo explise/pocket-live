@@ -1,0 +1,157 @@
+package com.pocketharness.live;
+
+import android.app.Activity;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.ContactsContract;
+import android.provider.ContactsContract.CommonDataKinds.Email;
+import android.content.*;
+import android.graphics.drawable.ColorDrawable;
+import android.os.*;
+import android.text.*;
+import android.view.*;
+import android.view.inputmethod.EditorInfo;
+import android.widget.*;
+
+public final class DraftActivity extends Activity {
+    private static final int PICK_EMAIL=42;
+    private int revision;
+    private LiveStyle style;
+    private LinearLayout sheet;
+    private EditText to,subject,body;
+    private MailDraft source;
+    static void launch(Context context,String request){
+        Intent i=new Intent(context,DraftActivity.class).putExtra("request",request);
+        if(!(context instanceof Activity))i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(i);
+    }
+    /** Review-only draft from a verified visual session. Never sends. */
+    static void launchReview(Context context,String name,String subject,String body){
+        Intent i=new Intent(context,DraftActivity.class)
+            .putExtra("draft_name",name==null?"":name)
+            .putExtra("draft_subject",subject==null?"":subject)
+            .putExtra("draft_body",body==null?"":body);
+        if(!(context instanceof Activity))i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        context.startActivity(i);
+    }
+    private EditText field(int id,String hint,String value,int type,int limit){
+        EditText v=new EditText(this);
+        v.setId(id);v.setInputType(InputType.TYPE_CLASS_TEXT|type);
+        v.setHint(hint);v.setText(value);v.setTextSize(17);v.setTypeface(style.font(false));
+        v.setHintTextColor(0xffa2b4b1);v.setTextColor(-1);
+        v.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING|EditorInfo.IME_ACTION_NEXT);
+        if(Build.VERSION.SDK_INT>=26)v.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        v.setFilters(new InputFilter[]{new InputFilter.LengthFilter(limit)});
+        v.setMinHeight(style.dp(54));v.setPadding(style.dp(12),style.dp(12),style.dp(12),style.dp(12));
+        v.setBackground(style.surface(0xff252f30,15));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+        lp.bottomMargin=style.dp(8);sheet.addView(v,lp);
+        return v;
+    }
+    @Override public void onCreate(Bundle state){
+        super.onCreate(state);
+        requestWindowFeature(Window.FEATURE_NO_TITLE);
+        String raw=getIntent().getStringExtra("request");
+        boolean review=getIntent().hasExtra("draft_name");
+        if(review){
+            source=MailDraft.review(getIntent().getStringExtra("draft_name"),
+                getIntent().getStringExtra("draft_subject"),getIntent().getStringExtra("draft_body"));
+        }else{
+            source=raw==null?null:MailDraft.parse(raw);
+            if(source==null || source.name.isEmpty()){finish();return;}
+        }
+        style=new LiveStyle(this);
+        Window window=getWindow();
+        window.setGravity(Gravity.BOTTOM);
+        window.setBackgroundDrawable(new ColorDrawable(0));
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|
+                                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        ScrollView scroll=new ScrollView(this);
+        sheet=new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        int pad=style.dp(20);
+        sheet.setPadding(pad,pad,pad,pad);
+        scroll.setBackground(style.surface(0xff151c1d,28));
+        scroll.addView(sheet);
+        TextView title=style.label(source.name.isEmpty()?"New draft":"What’s "+source.name+"’s email?",22,-1);
+        title.setContentDescription(source.name.isEmpty()?"Draft":"Draft for "+source.name);
+        title.setTypeface(style.font(true));title.setPadding(0,0,0,review?style.dp(4):pad);
+        sheet.addView(title);
+        if(review){
+            TextView status=style.label("Not sent · Review before opening",13,0xff297868);
+            status.setPadding(0,0,0,style.dp(10));sheet.addView(status);
+        }
+        to=field(1,"Email address","",InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,320);
+        LinearLayout recipient=new LinearLayout(this);
+        sheet.removeView(to);
+        recipient.addView(to,new LinearLayout.LayoutParams(0,-2,1));
+        TextView pick=style.label("Contacts",15,0xffa6efdd);
+        pick.setContentDescription("Choose email from contacts");
+        pick.setGravity(Gravity.CENTER);pick.setMinHeight(style.dp(54));
+        pick.setPadding(style.dp(12),0,style.dp(8),0);
+        pick.setOnClickListener(v->pickEmail());
+        recipient.addView(pick);
+        recipient.setPadding(0,0,0,style.dp(8));
+        sheet.addView(recipient);
+        to.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){revision++;}
+            public void afterTextChanged(Editable s){}
+        });
+        subject=field(2,"Subject (optional)",source.subject,InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,1000);
+        body=field(3,"Message",source.body,InputType.TYPE_TEXT_FLAG_MULTI_LINE,2000);
+        body.setMaxLines(5);body.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        LinearLayout buttons=new LinearLayout(this);buttons.setGravity(Gravity.CENTER_VERTICAL);
+        buttons.setPadding(0,style.dp(8),0,0);
+        TextView cancel=style.label("Cancel",16,LiveStyle.MUTED);
+        cancel.setGravity(Gravity.CENTER);cancel.setMinHeight(style.dp(48));
+        cancel.setOnClickListener(v->finish());
+        buttons.addView(cancel,new LinearLayout.LayoutParams(0,-2,1));
+        TextView open=style.action("Open draft");
+        open.setOnClickListener(v->openDraft());
+        buttons.addView(open,new LinearLayout.LayoutParams(0,-2,1.6f));
+        sheet.addView(buttons);
+        setContentView(scroll);
+        window.setLayout(Math.min(style.dp(440),getResources().getDisplayMetrics().widthPixels-style.dp(20)),-2);
+        if(state==null)to.requestFocus();
+    }
+    private void pickEmail(){
+        revision++;
+        try{
+            startActivityForResult(new Intent(Intent.ACTION_PICK).setType(Email.CONTENT_TYPE),PICK_EMAIL);
+        }catch(ActivityNotFoundException|SecurityException missing){
+            Toast.makeText(this,"No contact picker available. Type an address instead.",Toast.LENGTH_LONG).show();
+        }
+    }
+    private String readEmail(Uri uri){
+        if(uri==null || !"content".equals(uri.getScheme()) ||
+                !ContactsContract.AUTHORITY.equals(uri.getAuthority()))return null;
+        try(Cursor c=getContentResolver().query(uri,new String[]{Email.ADDRESS,Email.MIMETYPE},null,null,null)){
+            if(c==null || !c.moveToFirst() || c.isNull(0) ||
+                    !Email.CONTENT_ITEM_TYPE.equals(c.getString(1)))return null;
+            String address=c.getString(0);
+            if(c.moveToNext() || address.indexOf('@')<1 || address.contains(" "))return null;
+            return MailDraft.address(address);
+        }catch(RuntimeException unavailable){return null;}
+    }
+    @Override protected void onActivityResult(int request,int result,Intent data){
+        super.onActivityResult(request,result,data);
+        if(request!=PICK_EMAIL || result!=RESULT_OK || data==null)return;
+        int current=++revision;
+        Uri uri=data.getData();
+        new Thread(()->{
+            String address=readEmail(uri);
+            runOnUiThread(()->{
+                if(isFinishing() || isDestroyed() || current!=revision)return;
+                if(address==null){to.setError("Couldn’t read that address. Enter it here.");return;}
+                to.setText(address);to.setError(null);to.setSelection(address.length());
+            });
+        },"SelectedEmail").start();
+    }
+    private void openDraft(){
+        MailDraft completed=source.complete(to.getText().toString(),subject.getText().toString(),body.getText().toString());
+        if(completed==null){to.requestFocus();to.setError("Enter one email address");return;}
+        if(MailComposer.open(this,completed))finish();
+        else Toast.makeText(this,"No email app available",Toast.LENGTH_LONG).show();
+    }
+}

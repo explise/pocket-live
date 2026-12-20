@@ -57,12 +57,40 @@ final class Offline {
         }
         return heard.toString().trim();
     }
+    static Intent settingsIntent(SwitchGoal goal){
+        return new Intent(goal.wifi()?android.provider.Settings.ACTION_WIFI_SETTINGS:
+                android.provider.Settings.ACTION_BLUETOOTH_SETTINGS).setPackage("com.android.settings")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+    }
+    static String resolve(Context ctx,ScreenGoal g){
+        if(g.next!=null){
+            g.resolvedNext=resolve(ctx,g.next);
+            if(g.resolvedNext==null || ctx.getPackageName().equals(g.resolvedNext) ||
+                (g.next.launchOnly && ctx.getPackageManager().getLaunchIntentForPackage(g.resolvedNext)==null))return null;
+        }
+        if(g.setting==null)return resolve(ctx,g.app);
+        ResolveInfo dest=ctx.getPackageManager().resolveActivity(settingsIntent(g.setting),PackageManager.MATCH_DEFAULT_ONLY);
+        if(dest==null || dest.activityInfo==null ||
+            (dest.activityInfo.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM)==0)return null;
+        return dest.activityInfo.packageName;
+    }
     static String resolve(Context ctx,String query) {
         String name=query.trim().toLowerCase(Locale.ROOT);
         if(name.equals("yt")||name.equals("you tube")) name="youtube";
         if(name.equals("google maps")) name="maps";
         String result=null;
         PackageManager pm=ctx.getPackageManager();
+        if(name.equals("dialer")){
+            android.telecom.TelecomManager telecom=ctx.getSystemService(android.telecom.TelecomManager.class);
+            String dialer=telecom==null?null:telecom.getDefaultDialerPackage();
+            if(dialer!=null && pm.getLaunchIntentForPackage(dialer)!=null)return dialer;
+            name="phone";
+        }
+        if(name.equals("clock")){
+            ResolveInfo role=pm.resolveActivity(new Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS),PackageManager.MATCH_DEFAULT_ONLY);
+            if(role!=null && !role.activityInfo.packageName.equals("android") &&
+                pm.getLaunchIntentForPackage(role.activityInfo.packageName)!=null)return role.activityInfo.packageName;
+        }
         for(ResolveInfo ri:pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)){
             String label=String.valueOf(ri.loadLabel(pm)).trim();
             if(!label.replace(" ","").equalsIgnoreCase(name.replace(" ",""))) continue;

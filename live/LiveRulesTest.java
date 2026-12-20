@@ -1,6 +1,26 @@
 package com.pocketharness.live;
 public final class LiveRulesTest {
     public static void main(String[] args) {
+        assert Ordinal.index("the second one",2)==1;
+        assert Ordinal.index("Number three",3)==2;
+        assert Ordinal.index("last",4)==3;
+        assert Ordinal.index("open the first one",5)==0;
+        for(String bad:new String[]{"zero","one or two","first and second","not one","four","second and delete","one two",""})assert Ordinal.index(bad,2)<0:bad;
+        PermissionWait pause=new PermissionWait();
+        String dialog="com.google.android.permissioncontroller / 44";
+        assert pause.check(dialog,"example",0,true)==PermissionWait.Step.WAIT;
+        assert pause.check(dialog,"example",9000,true)==PermissionWait.Step.WAIT;
+        assert pause.check("","example",9200,true)==PermissionWait.Step.WAIT;
+        assert pause.check("example / 3","example",9500,true)==PermissionWait.Step.RESUME;
+        assert pause.check("example / 3","example",10000,true)==PermissionWait.Step.NORMAL;
+        assert pause.check(dialog,"example",11000,true)==PermissionWait.Step.WAIT;
+        assert pause.check("example / 5","example",25001,true)==PermissionWait.Step.STOP;
+        assert new PermissionWait().check(dialog,"example",1,false)==PermissionWait.Step.STOP;
+        PermissionWait changed=new PermissionWait();
+        assert changed.check("com.android.permissioncontroller / 1","example",1,true)==PermissionWait.Step.WAIT;
+        assert changed.check("example.other / 1","example",2,true)==PermissionWait.Step.STOP;
+        assert changed.check("example / 1","example",3,true)==PermissionWait.Step.STOP;
+        assert new PermissionWait().check("com.android.packageinstaller / 9","example",0,true)==PermissionWait.Step.NORMAL;
         assert LiveRules.local("Open Clock").equals("open clock");
         assert LiveRules.local("scroll down").equals("swipe up");
         assert LiveRules.local("open clock and set a timer").isEmpty();

@@ -12,6 +12,13 @@ public class PhoneTest {
             "directions:Directions to Pune Station","maps:Find a cafe near me","maps:Search Maps for coffee",
             "youtube:Search YouTube for music","youtube:Play jazz on YouTube","web:Search for the weather",
             "pause:Pause music","play:resume music","previous:previous track","next:skip song",
+            "mute:mute the speakers","mute:turn off sound","mute:set media volume to mute",
+            "up:turn the volume up a little","down:lower the speaker volume","error:mute for fifteen minutes",
+            "up:increase the volume of the music","down:lower the music volume slightly",
+            "mute:mute","mute:Mute my music","unmute:un mute the media volume",
+            "level:What's my media volume?","up:raise the volume","down:turn the music down",
+            "down:make it softer","increase:Increase the volume by twenty-five percent","decrease:Reduce the sound by 15%",
+            "volume:Turn up the volume to 70 percent","volume:Volume down to thirty",
             "up:Turn up the volume","down:quieter","volume:Set volume to 40 percent","volume:volume ninety five",
             "error:volume 101%","error:set volume to negative five"
         };
@@ -20,6 +27,11 @@ public class PhoneTest {
             PhoneCommand p=parse(pair[1]);assert p!=null && p.kind.equals(pair[0]):probe;
         }
         assert parse("Set volume to 40 percent").value.equals("40");
+        assert parse("Volume down to thirty").value.equals("30");
+        assert parse("Raise the volume by twenty-five percent").value.equals("25");
+        for(String s:new String[]{"mute calls","mute for a minute","mute all notifications","mute then play music","mute my mic","turn down the alarm volume","don't unmute","unmute if I ask","mute and open settings","raise volume by 500 percent","volume up by -10%","set volume to -5%","type mute","set volume to ten or twenty"}){
+            PhoneCommand p=parse(s);assert p==null || p.kind.equals("error"):s;
+        }
         assert parse("volume ninety five").value.equals("95");
         assert parse("Search YouTube for Jazz & Rock").value.equals("Jazz & Rock");
         assert parse("Find Pizza on maps").value.equals("Pizza");
@@ -28,6 +40,16 @@ public class PhoneTest {
             "Open Settings then tap Wi-Fi","Tap Bluetooth","type pause music","volume down and open camera",
             "search for coffee then call mum","what happens if I open settings","open Messenger","never search for cats"})
             assert parse(bad)==null:bad;
+        String reduced="please reduced speakerphone";
+        assert AudioEvidence.resolve(reduced,"please reduce speaker volume",.92).equals("please reduce speaker volume");
+        assert AudioEvidence.resolve(reduced,"please raise speaker volume",1).equals(reduced);
+        assert AudioEvidence.resolve(reduced,"please reduce speaker volume",.5).equals(reduced);
+        assert AudioEvidence.resolve("volume down","volume up",.91).isEmpty();
+        assert AudioEvidence.resolve("turn off sound","turn up sound",.65).equals("turn off sound");
+        for(String raw:new String[]{"do not mute sound","type turn volume up","mute sound for five minutes","send music up","I like music up","speaker volume up by 50 percent","mute my microphone","increase the volume then call Sam","open volume settings","read volume down","silence alarm"}){
+            assert AudioEvidence.resolve(raw,"turn volume up",1).equals(raw):raw;
+            assert AudioEvidence.resolve(raw,"mute sound",1).equals(raw):raw;
+        }
         System.out.println("Phone command tests passed");
     }
 }

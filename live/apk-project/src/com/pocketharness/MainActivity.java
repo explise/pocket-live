@@ -17,6 +17,28 @@ public class MainActivity extends Activity {
     private static final ExecutorService WORK=Executors.newSingleThreadExecutor();
     private LiveStyle style;
     private TextView response,overlay;
+    private FrameLayout answer;
+    private void clearAnswer(){
+        if(answer==null)return;
+        answer.removeAllViews();
+        answer.setVisibility(View.GONE);
+        response.setVisibility(View.VISIBLE);
+    }
+    private void showAnswer(LiveReply card){
+        clearAnswer();
+        response.setText("Edit your request or tap ↑ to run.");
+        response.setVisibility(View.GONE);
+        answer.setVisibility(View.VISIBLE);
+        answer.addView(new ReplyView(this,style,card,draft->{
+            if(busy || speech!=null || !active)return;
+            input.replace(draft);
+            input.requestFocus();
+            input.setSelection(draft.length());
+            response.setText("Edit the command or tap ↑ to run.");
+            input.post(()->getSystemService(InputMethodManager.class).showSoftInput(input,0));
+        }));
+        answer.announceForAccessibility(card.title+" "+card.body);
+    }
     private CommandField input;
     private ImageButton action,clear;
     private Speech speech;
@@ -121,7 +143,7 @@ public class MainActivity extends Activity {
         input.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int b,int c){}
             public void afterTextChanged(android.text.Editable s){}
-            public void onTextChanged(CharSequence s,int a,int b,int c){refresh();}
+            public void onTextChanged(CharSequence s,int a,int b,int c){clearAnswer();refresh();}
         });
         action.setOnClickListener(v->{
             if(speech!=null)speech.finish();
@@ -133,26 +155,72 @@ public class MainActivity extends Activity {
         response.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         response.setGravity(Gravity.CENTER);
         response.setMinHeight(dp(54));response.setPadding(0,dp(6),0,dp(6));root.addView(response);
+        answer=new FrameLayout(this);
+        answer.setVisibility(View.GONE);
+        root.addView(answer,-1,-2);
         root.addView(new View(this),new LinearLayout.LayoutParams(-1,0,1));
         TextView heading=text("Quick commands",15,MINT,true);
-        heading.setPadding(dp(4),dp(14),0,dp(12));root.addView(heading);
+        heading.setPadding(dp(4),dp(14),0,dp(12));LinearLayout commands=new LinearLayout(this);
+        commands.setGravity(Gravity.CENTER_VERTICAL);
+        commands.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        TextView ai=text(Hybrid.label(this),14,MINT,false);
+        ai.setPadding(dp(6),dp(14),dp(4),dp(12));
+        ai.setOnClickListener(v->Hybrid.settings(this,ai));
+        commands.addView(ai);root.addView(commands);
         suggestion(root,R.drawable.ic_alarm,"Set an alarm","Choose a wake-up time","Set an alarm for 7 AM");
         suggestion(root,R.drawable.ic_timer,"Start a timer","Edit the number of minutes","Start a 10 minute timer");
         suggestion(root,R.drawable.ic_place,"Get directions","Enter a destination","Directions to ");
         suggestion(root,R.drawable.ic_search,"Search YouTube","Find a video or song","Search YouTube for ");
         TextView more=text("More commands",15,MINT,true);
         more.setGravity(Gravity.CENTER);more.setMinHeight(dp(48));more.setOnClickListener(v->examples());
-        root.addView(more);
+        LinearLayout foot=row();
+        foot.addView(more,flex());
+        android.widget.Switch hands=new android.widget.Switch(this);
+        hands.setText("Voice on launch  ");hands.setTextColor(MINT);hands.setTextSize(14);
+        hands.setMinimumHeight(dp(48));
+        hands.setChecked(Hybrid.prefs(this).getBoolean("voice_launch",false));
+        hands.setOnCheckedChangeListener((v,on)->{
+            Hybrid.prefs(this).edit().putBoolean("voice_launch",on).apply();
+            if(on){
+                response.setText("Listens when opened and for numbered choices.");
+                if(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
+                    requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO},51);
+            }else cancelVoice();
+        });
+        foot.addView(hands);root.addView(foot);
         setContentView(scroll);
+        if(state==null)armLaunch(getIntent());
         if(state!=null)input.replace(state.getString("draft",""));
         if(getPackageManager().hasSystemFeature(PackageManager.FEATURE_MICROPHONE))
             Offline.AUDIO.execute(()->{try{Offline.speech(getApplicationContext());}catch(Exception|LinkageError ignored){}});
     }
+    private boolean launchPending;
+    private void armLaunch(Intent intent){
+        launchPending=Intent.ACTION_MAIN.equals(intent.getAction()) &&
+            intent.hasCategory(Intent.CATEGORY_LAUNCHER) && Hybrid.prefs(this).getBoolean("voice_launch",false);
+    }
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);armLaunch(intent);
+        if(hasWindowFocus())startOnLaunch();
+    }
+    private void startOnLaunch(){
+        if(!launchPending)return;
+        launchPending=false;
+        input.post(()->{
+            if(active && hasWindowFocus() && !busy && speech==null && input.command().isEmpty() &&
+                !getSystemService(KeyguardManager.class).isKeyguardLocked() &&
+                checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)listen();
+        });
+    }
+    @Override public void onWindowFocusChanged(boolean focus){
+        super.onWindowFocusChanged(focus);
+        if(focus)startOnLaunch();
+    }
     private void examples(){
         if(busy)return;
         cancelVoice();
-        String[] options={"What's my battery level?","Show my alarms","Open Wi-Fi settings","Open Bluetooth settings",
-            "Open camera","Open storage","Volume up","Set volume to 40 percent","Pause music","Next song",
+        String[] options={"Open a whiteboard","Start a checklist","Show my checklist","Show my notes","Resume taking notes","Help me find notification history in Settings","Wake me up two hours before my flight","Run the stopwatch","Open Clock then tap Timer","Open Settings then tap Battery","Preview set timers for 5 and 15 minutes","What's my battery level?","Show my alarms","Open Wi-Fi settings","Open Bluetooth settings",
+            "Open camera","Open storage","Mute media","Unmute media","What’s my media volume?","Volume up","Set volume to 40 percent","Pause music","Next song",
             "Find coffee near me","Search for the weather","Open Calculator","Open Calendar","Open browser","Open email","Open dial pad","Set a weekday alarm for 8 AM"};
         new AlertDialog.Builder(this).setTitle("Choose a command").setItems(options,(d,i)->{
             cancelVoice();input.replace(options[i]);response.setText("Tap ↑ to run.");
@@ -185,13 +253,81 @@ public class MainActivity extends Activity {
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(input.getWindowToken(),0);
         input.clearFocus();
     }
-    private void submit(){
+    private void askCloud(String request,boolean spoken){
+        refresh();
+        if(!Hybrid.enabled(this)){response.setText("Tap DeepSeek below to enable it.");return;}
+        if(!HarnessService.isEnabled()){response.setText("Enable Float over apps for DeepSeek.");return;}
+        HarnessService.startLive();
+        if(HarnessService.live!=null)HarnessService.live.cloud(request,spoken);
+    }
+    private void submit(){submit(false);}
+    private void submit(boolean spoken){
         if(busy || speech!=null || !active || input.command().isEmpty())return;
         hideKeyboard();
+        clearAnswer();
+        MarkorFlow.cancel();
+        if(MarkorFlow.start(this,input.command())){input.replace("");return;}
+        if(BoardActivity.launch(this,input.command(),spoken)){input.replace("");return;}
+        if(Hybrid.explicit(input.command()) || (Hybrid.enabled(this) && Hybrid.complex(input.command()))){
+            askCloud(input.command(),spoken);return;
+        }
+        ContactDraft contact=ContactDraft.parse(input.command());
+        if(contact!=null){
+            if(ContactEditor.open(this,contact)){input.replace("");response.setText("Contact draft requested");}
+            else response.setText("No contact editor available.");
+            return;
+        }
+        MailDraft draft=MailDraft.parse(input.command());
+        if(draft!=null && !draft.name.isEmpty()){DraftActivity.launch(this,input.command());return;}
+        if(draft!=null){
+            if(MailComposer.open(this,draft)){input.replace("");response.setText("Draft requested · Nothing sent");}
+            else response.setText("No mail app available. Your text is still here.");
+            return;
+        }
         String raw=input.command().replace('’','\'');
+        if(EventPlan.parse(raw)!=null){
+            EventActivity.launch(this,raw);
+            input.replace("");response.setText("Check the event and wake-up time.");
+            return;
+        }
         int token=++generation;
         busy=true;refresh();
         WORK.execute(()->{
+            if(PlanCard.requested(raw)){
+                LiveReply card=PlanCard.infer(getApplicationContext(),raw);
+                runOnUiThread(()->{
+                    if(token!=generation || !active)return;
+                    busy=false;
+                    showAnswer(card);
+                    refresh();
+                });
+                return;
+            }
+            ScreenGoal task=ScreenGoal.parse(raw);
+            if(task!=null){
+                task.spoken=spoken;
+                String pkg=Offline.resolve(this,task);
+                runOnUiThread(()->{
+                    if(token!=generation || !active)return;
+                    busy=false;refresh();
+                    if(!HarnessService.isEnabled()){
+                        response.setText("Enable Float over apps to follow steps in "+task.app+".");return;
+                    }
+                    Intent launch=pkg==null?null:task.setting!=null?Offline.settingsIntent(task.setting):getPackageManager().getLaunchIntentForPackage(pkg);
+                    if(launch==null || pkg.equals(getPackageName())){response.setText(task.unavailable());return;}
+                    try{
+                        HarnessService.startLive();
+                        if(HarnessService.live==null)throw new IllegalStateException();
+                        startActivity(launch);
+                        HarnessService.live.follow(raw,task,pkg);
+                        input.replace("");response.setText("Following along in "+task.app);
+                    }catch(RuntimeException failure){
+                        HarnessService.stopLive();
+                        response.setText("Couldn’t open "+task.app+".");
+                    }
+                });
+                return;
+            }
             PhoneCommand p=PhoneCommand.parse(raw,Calendar.getInstance());
             String local=LiveRules.cancelled(raw)?"":LiveRules.local(raw);
             Intent found=null;
@@ -202,9 +338,12 @@ public class MainActivity extends Activity {
                 }catch(RuntimeException ignored){}
             }
             Intent app=found;
+            LiveReply suggestion=p==null && app==null && !local.startsWith("open ")?PlanCard.suggest(getApplicationContext(),raw):null;
             runOnUiThread(()->{
                 if(token!=generation || !active)return;
                 busy=false;
+                if(p==null && app==null && Hybrid.enabled(this) && Hybrid.allowed(raw)){askCloud(raw,spoken);return;}
+                if(suggestion!=null){showAnswer(suggestion);refresh();return;}
                 String result;
                 boolean clear=false;
                 if(p!=null){
@@ -229,6 +368,7 @@ public class MainActivity extends Activity {
         if(speech!=null){speech.cancel();speech=null;refresh();response.setText("Listening stopped.");}
     }
     private void listen(){
+        clearAnswer();
         if(!getPackageManager().hasSystemFeature(PackageManager.FEATURE_MICROPHONE)){
             response.setText("No microphone. Type a command.");return;
         }
@@ -241,12 +381,19 @@ public class MainActivity extends Activity {
             public void partial(String s){input.replace(s);}
             public void status(String s){response.setText(s+" · Back to cancel");}
             public void failed(String s){cancelVoice();response.setText(s);}
-            public void done(String s){cancelVoice();input.replace(s);submit();}
+            public void done(String s){cancelVoice();input.replace(s);submit(true);}
         });
         refresh();speech.start();
     }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] result){
         super.onRequestPermissionsResult(code,permissions,result);
+        if(code==51){
+            if(result.length==0 || result[0]!=PackageManager.PERMISSION_GRANTED){
+                Hybrid.prefs(this).edit().putBoolean("voice_launch",false).apply();
+                recreate();
+            }
+            return;
+        }
         if(code==4 && result.length>0 && result[0]==PackageManager.PERMISSION_GRANTED)input.post(()->{if(active && input.command().isEmpty())listen();});
         else response.setText("Microphone off · Type a command");
     }

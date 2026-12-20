@@ -19,3 +19,17 @@
 __pycache__/
 local.properties
 *.log
+!/apk-project/assets/planner.txt
+!/apk-project/assets/writer.txt
+!/apk-project/assets/visual.txt
+!/apk-project/assets/draw.txt
+!/apk-project/assets/explain.txt
+!/apk-project/assets/suggest.txt
+*.wav
+*.pcm
+*.dat
+*.pem
+*.key
+*.p12
+*.env.*
+build-visual-harness.sh

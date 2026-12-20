@@ -4,3 +4,15 @@ build/
 # OS noise
 .DS_Store
 Thumbs.db
+
+# Keep generated packages, signing material and local settings private.
+*.keystore
+*.jks
+*.apk
+*.idsig
+*.pem
+*.p12
+*.key
+.env
+.env.*
+local.properties

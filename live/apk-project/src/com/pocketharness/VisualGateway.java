@@ -1,0 +1,123 @@
+package com.pocketharness.live;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import javax.net.ssl.HttpsURLConnection;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+/**
+ * Provider transport for the visual session. A request is bound to one
+ * immutable {@link GoCredential.Binding}; keys and screen contents are never
+ * logged. Tests inject their own {@link Transport} without touching production
+ * state: there is no recorded-reply switch in this class.
+ */
+final class VisualGateway {
+    static final int MAX_RESPONSE = 65536;
+    static final int CONNECT_TIMEOUT = 6000;
+    static final int READ_TIMEOUT = 14000;
+    static final int MAX_INPUT_CHARS = 9000;
+    private static final ExecutorService CLEANUP = Executors.newSingleThreadExecutor();
+
+    interface Transport {
+        String complete(Context ctx, String sessionId, GoCredential.Binding binding,
+                        String systemPrompt, JSONObject input) throws Exception;
+        void cancel();
+    }
+
+    private VisualGateway() {}
+
+    static String systemPrompt(Context ctx) throws IOException {
+        return GoGateway.read(ctx.getAssets().open("visual.txt"), 32768);
+    }
+
+    /** Redacted provider input: request, visible items only, optional conversation context. */
+    static JSONObject input(String request, ScreenFrame frame, JSONObject context,
+                            String correction, String toolNamesJson) throws JSONException {
+        JSONObject input = new JSONObject();
+        input.put("request", request);
+        input.put("items", frame == null ? new JSONArray() : new JSONArray(frame.providerItemsJson()));
+        if (context != null && context.length() > 0) input.put("context", context);
+        if (correction != null && !correction.isEmpty()) input.put("correction", correction);
+        input.put("tools", new JSONArray(toolNamesJson));
+        return input;
+    }
+
+    static String unpack(String response) throws JSONException {
+        JSONObject root = new JSONObject(response);
+        JSONArray choices = root.getJSONArray("choices");
+        if (choices.length() < 1) throw new JSONException("choices");
+        JSONObject choice = choices.getJSONObject(0);
+        if (!"stop".equals(choice.optString("finish_reason"))) throw new JSONException("incomplete");
+        JSONObject message = choice.getJSONObject("message");
+        if (!(message.get("content") instanceof String) || !message.isNull("tool_calls")
+            || !message.isNull("function_call")) throw new JSONException("message");
+        String content = message.getString("content");
+        if (content.length() > 16384) throw new JSONException("size");
+        return content;
+    }
+
+    static final class HttpTransport implements Transport {
+        private volatile HttpsURLConnection active;
+        private volatile boolean cancelled;
+
+        private void check() throws InterruptedException, IOException {
+            if (cancelled || Thread.currentThread().isInterrupted()) throw new InterruptedException("cancelled");
+        }
+
+        public void cancel() {
+            cancelled = true;
+            HttpsURLConnection pending = active;
+            if (pending != null) CLEANUP.execute(pending::disconnect);
+        }
+
+        public String complete(Context ctx, String sessionId, GoCredential.Binding binding,
+                               String system, JSONObject input) throws Exception {
+            check();
+            if (binding == null) throw new SecurityException("No provider");
+            SharedPreferences prefs = Hybrid.prefs(ctx);
+            JSONArray messages = new JSONArray()
+                .put(new JSONObject().put("role", "system").put("content", system))
+                .put(new JSONObject().put("role", "user").put("content", input.toString()));
+            byte[] data = new JSONObject().put("model", binding.model).put("max_tokens", 600)
+                .put("thinking", new JSONObject().put("type", "disabled"))
+                .put("messages", messages).toString().getBytes(StandardCharsets.UTF_8);
+            HttpsURLConnection conn = (HttpsURLConnection) new URL(binding.endpoint).openConnection();
+            try {
+                active = conn;
+                check();
+                conn.setRequestMethod("POST");
+                conn.setConnectTimeout(CONNECT_TIMEOUT);
+                conn.setReadTimeout(READ_TIMEOUT);
+                conn.setUseCaches(false);
+                conn.setDoOutput(true);
+                conn.setFixedLengthStreamingMode(data.length);
+                conn.setRequestProperty("Content-Type", "application/json");
+                conn.setRequestProperty("User-Agent", "PocketLive/0.76 (Android)");
+                if (!binding.direct) conn.setRequestProperty("x-opencode-session", sessionId);
+                GoCredential.authorize(conn, prefs, binding);
+                check();
+                try (OutputStream out = conn.getOutputStream()) { check(); out.write(data); }
+                check();
+                int code = conn.getResponseCode();
+                if (code == 401 || code == 403) throw new SecurityException("Unauthorized");
+                if (code == 429) throw new GoGateway.Busy();
+                if (code != 200) throw new IOException("HTTP " + code);
+                String response = GoGateway.read(conn.getInputStream(), MAX_RESPONSE);
+                if (!GoCredential.current(prefs, binding)) throw new SecurityException("Provider changed");
+                check();
+                return unpack(response);
+            } finally {
+                active = null;
+                conn.disconnect();
+            }
+        }
+    }
+}

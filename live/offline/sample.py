@@ -14,7 +14,22 @@ def save(samples,n,events):
 lib.espeak_SetSynthCallback(save)
 lib.espeak_SetVoiceByName(b'en-us')
 lib.espeak_SetParameter(1,145,0)
-phrase=b'open clock'
-lib.espeak_Synth(phrase,len(phrase)+1,0,1,0,1,None,None)
-data=resample_poly(np.concatenate(frames).astype(float),16000,sr)
-np.pad(data,(1600,12000)).clip(-32768,32767).astype('<i2').tofile(Path(__file__).resolve().parents[1]/'apk-project/assets/check.pcm')
+import wave
+
+def render(phrase):
+    frames.clear()
+    lib.espeak_Synth(phrase,len(phrase)+1,0,1,0,1,None,None)
+    data=resample_poly(np.concatenate(frames).astype(float),16000,sr)
+    return np.pad(data,(1600,12000)).clip(-32768,32767).astype('<i2').tobytes()
+
+root=Path(__file__).resolve().parents[1]
+assets=root/'apk-project/assets'
+assets.mkdir(exist_ok=True)
+(assets/'check.pcm').write_bytes(render(b'open clock'))
+fixtures=root/'offline/visual/eval/fixtures'
+fixtures.mkdir(parents=True,exist_ok=True)
+(fixtures/'voice-second.pcm').write_bytes(render(b'the second one'))
+for name,phrase in [('which_one',b'Which one?'),('share_prompt',b'Share with DeepSeek?'),('draft_prompt',b'Open the draft?')]:
+    with wave.open(str(root/'apk-project/res/raw'/(name+'.wav')),'wb') as audio:
+        audio.setparams((1,2,16000,0,'NONE','NONE'))
+        audio.writeframes(render(phrase))

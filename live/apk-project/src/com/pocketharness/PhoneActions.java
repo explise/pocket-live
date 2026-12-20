@@ -1,6 +1,7 @@
 package com.pocketharness.live;
 
 import android.app.KeyguardManager;
+import android.app.SearchManager;
 import android.content.*;
 import android.media.AudioManager;
 import android.net.Uri;
@@ -12,6 +13,27 @@ final class PhoneActions {
     private static String launch(Context c,Intent i,String label){
         c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         return label;
+    }
+    private static String mediaVolume(AudioManager audio,PhoneCommand p){
+        int stream=AudioManager.STREAM_MUSIC,max=audio.getStreamMaxVolume(stream);
+        if(max<=0)return "Media volume unavailable.";
+        if(!p.kind.equals("level") && audio.isVolumeFixed())return "Media volume is fixed.";
+        boolean mute=p.kind.equals("mute"), unmute=p.kind.equals("unmute");
+        if(mute || unmute){
+            // Android retains the last audible level for the active audio route.
+            if(audio.isStreamMute(stream)!=mute)
+                audio.adjustStreamVolume(stream,mute?AudioManager.ADJUST_MUTE:AudioManager.ADJUST_UNMUTE,AudioManager.FLAG_SHOW_UI);
+            if(audio.isStreamMute(stream)!=mute)return "Couldn’t change media mute.";
+        }else if(!p.kind.equals("level")){
+            int current=audio.getStreamVolume(stream);
+            int steps=p.value.isEmpty()?1:Math.round(Integer.parseInt(p.value)*max/100f);
+            int target=p.kind.equals("volume")?steps:current+
+                ((p.kind.equals("up") || p.kind.equals("increase"))?steps:-steps);
+            target=Math.min(max,Math.max(0,target));
+            if(current!=target)audio.setStreamVolume(stream,target,AudioManager.FLAG_SHOW_UI);
+        }
+        if(audio.isStreamMute(stream))return "Media muted";
+        return "Media volume · "+Math.round(audio.getStreamVolume(stream)*100f/max)+"%";
     }
     static String run(Context c,PhoneCommand p){
         if(c.getSystemService(KeyguardManager.class).isKeyguardLocked())return "Unlock your phone first.";
@@ -40,6 +62,9 @@ final class PhoneActions {
                 case "settings":action=Settings.ACTION_SETTINGS;break;
                 case "sound":action=Settings.ACTION_SOUND_SETTINGS;break;
                 case "storage":action=Settings.ACTION_INTERNAL_STORAGE_SETTINGS;break;
+                case "musicsearch":
+                    return launch(c,new Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                        .putExtra(SearchManager.QUERY,p.value),"Sent to media player · "+p.value);
                 case "web":
                     try{
                         return launch(c,new Intent(Intent.ACTION_WEB_SEARCH)
@@ -61,14 +86,9 @@ final class PhoneActions {
                     audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,key));
                     audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,key));
                     return "Sent to media player · "+p.kind;
-                case "volume":case "up":case "down":
-                    AudioManager a=c.getSystemService(AudioManager.class);
-                    int stream=AudioManager.STREAM_MUSIC, max=a.getStreamMaxVolume(stream);
-                    if(max<=0 || a.isVolumeFixed())return "Media volume is fixed.";
-                    int target=p.kind.equals("volume")?Math.round(Integer.parseInt(p.value)*max/100f):
-                        a.getStreamVolume(stream)+(p.kind.equals("up")?1:-1);
-                    a.setStreamVolume(stream,Math.min(max,Math.max(0,target)),AudioManager.FLAG_SHOW_UI);
-                    return "Media volume · "+Math.round(a.getStreamVolume(stream)*100f/max)+"%";
+                case "volume":case "up":case "down":case "increase":case "decrease":
+                case "level":case "mute":case "unmute":
+                    return mediaVolume(c.getSystemService(AudioManager.class),p);
                 default:return "Try a different command.";
             }
             return launch(c,new Intent(action),"Opening "+(p.kind.equals("wifi")?"Wi-Fi":p.kind));

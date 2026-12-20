@@ -7,7 +7,19 @@ public class HarnessService extends AccessibilityService {
     private static HarnessService instance;
     static LivePanel live;
     @Override public void onServiceConnected(){ instance=this; }
-    @Override public void onAccessibilityEvent(AccessibilityEvent event){}
+    @Override public void onAccessibilityEvent(AccessibilityEvent event){
+        if(live==null || event==null || getPackageName().contentEquals(
+                event.getPackageName()==null?"":event.getPackageName()))return;
+        int type=event.getEventType();
+        if(type==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type==AccessibilityEvent.TYPE_VIEW_SELECTED ||
+                type==AccessibilityEvent.TYPE_WINDOWS_CHANGED || type==AccessibilityEvent.TYPE_VIEW_SCROLLED){
+            live.scheduleDock();
+            if(type!=AccessibilityEvent.TYPE_VIEW_SELECTED) live.onScreenEvent();
+        }else if(type==AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED){
+            live.onScreenEvent();
+        }
+    }
+    static HarnessService current(){return instance;}
     static boolean isEnabled(){ return instance!=null; }
     static void startLive(){
         stopLive();
@@ -24,7 +36,7 @@ public class HarnessService extends AccessibilityService {
         super.onConfigurationChanged(config);
         if(live!=null)live.resize();
     }
-    @Override public void onInterrupt(){stopLive();}
+    @Override public void onInterrupt(){MarkorFlow.cancel();stopLive();}
     @Override public void onDestroy(){stopLive();instance=null;super.onDestroy();}
     @Override public boolean onUnbind(android.content.Intent i){
         stopLive(); instance=null; return super.onUnbind(i);
@@ -40,6 +52,8 @@ public class HarnessService extends AccessibilityService {
     static final class Node {
         int x1,y1,x2,y2;
         String label="";
-        boolean clickable;
+        boolean clickable, selected, checkable, checked;
+        String role="", detail="";
+        boolean inResults,resultRow,searchBar,nestedAction, switchControl, tab, preference;
     }
 }

@@ -3,19 +3,52 @@ package com.pocketharness.live;
 import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import android.view.*;
+import android.widget.*;
+import java.util.*;
 import android.view.WindowManager.LayoutParams;
 import com.pocketharness.live.HarnessService.Node;
 
-/** A non-interactive outline in display coordinates. Never covers the target's touch surface. */
+/** Single outlines pass through touches. Numbered choices own only their badge targets. */
 final class LiveMarker {
     private final HarnessService owner;
     private final WindowManager wm;
     private View active;
+    private final List<View> pins=new ArrayList<>();
+    void number(List<Node> nodes,LiveStyle style,FlowCard.Choice choice,Rect panel){
+        clear();
+        int size=style.dp(48),dot=style.dp(30);
+        int width=owner.getResources().getDisplayMetrics().widthPixels;
+        int height=owner.getResources().getDisplayMetrics().heightPixels;
+        List<Rect> placed=new ArrayList<>();
+        for(int i=0;i<nodes.size();i++){
+            Node n=nodes.get(i);
+            int x=Math.min(width-size,n.x2-size),y=(n.y1+n.y2-size)/2;
+            Rect bounds=new Rect(x,y,x+size,y+size);
+            if(x<n.x1 || y<0 || y+size>height || Rect.intersects(panel,bounds)){clear();return;}
+            for(Rect other:placed)if(Rect.intersects(bounds,other)){clear();return;}
+            placed.add(bounds);
+            FrameLayout pin=new FrameLayout(owner);
+            TextView badge=MarkedChoices.badge(style,i);badge.setElevation(style.dp(2));
+            pin.addView(badge,new FrameLayout.LayoutParams(dot,dot,Gravity.CENTER));
+            pin.setContentDescription("Option "+(i+1)+", "+n.label);
+            int index=i;pin.setOnClickListener(v->choice.select(index));
+            LayoutParams params=new LayoutParams(size,size,LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                LayoutParams.FLAG_NOT_FOCUSABLE|LayoutParams.FLAG_NOT_TOUCH_MODAL|LayoutParams.FLAG_LAYOUT_IN_SCREEN|
+                LayoutParams.FLAG_LAYOUT_NO_LIMITS,PixelFormat.TRANSLUCENT);
+            params.gravity=Gravity.TOP|Gravity.LEFT;params.x=x;params.y=y;
+            try{wm.addView(pin,params);}catch(RuntimeException failed){clear();return;}
+            pins.add(pin);
+            badge.setScaleX(.8f);badge.setScaleY(.8f);badge.setAlpha(.1f);
+            badge.animate().alpha(1f).scaleX(1).scaleY(1).setStartDelay(i*35L).setDuration(155).start();
+        }
+    }
     LiveMarker(HarnessService owner) {
         this.owner=owner;
         wm=owner.getSystemService(WindowManager.class);
     }
     void clear() {
+        for(View pin:pins)if(pin.isAttachedToWindow())wm.removeViewImmediate(pin);
+        pins.clear();
         if (active==null) return;
         View v=active;
         active=null;

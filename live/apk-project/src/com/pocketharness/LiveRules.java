@@ -4,7 +4,7 @@ import java.util.Locale;
 
 /** Validate automatic actions and invalidate pending callbacks on cancellation. */
 final class LiveRules {
-    private int generation;
+    private volatile int generation;
     int reset() { return ++generation; }
     boolean current(int token) { return generation == token; }
 

@@ -8,6 +8,8 @@ urls={
     'jna-5.18.1.aar':'https://repo.maven.apache.org/maven2/net/java/dev/jna/jna/5.18.1/jna-5.18.1.aar',
     'vosk-android-0.3.75.aar':'https://repo.maven.apache.org/maven2/com/alphacephei/vosk-android/0.3.75/vosk-android-0.3.75.aar',
 }
+checks['onnxruntime-android-1.22.0.aar']='04a4617a9c797cf49225595e45b5546081cb34c86ac817581141577d3b7dbfe2'
+urls['onnxruntime-android-1.22.0.aar']='https://repo.maven.apache.org/maven2/com/microsoft/onnxruntime/onnxruntime-android/1.22.0/onnxruntime-android-1.22.0.aar'
 deps.mkdir(exist_ok=True)
 for name,digest in checks.items():
  if not (deps/name).exists():
@@ -31,3 +33,13 @@ if len(sys.argv)>1:
      for path in z.namelist():
       if path.startswith(('jni/arm64-v8a/', 'jni/armeabi-v7a/', 'jni/x86/', 'jni/x86_64/')) and path.endswith('.so'):
        apk.writestr('lib/'+path[4:],z.read(path),compress_type=ZIP_DEFLATED)
+
+# Optional local model. A standard build works without the additional checkpoints.
+if len(sys.argv)>1 and __import__('os').environ.get("BOARD_SPEECH")=="1":
+ root=deps.parents[2]/'expert'
+ with ZipFile(sys.argv[1],'a') as apk:
+  for name in ['mel.bin','mask.txt','bpe.bin']:
+   apk.write(root/'whisperapp/assets'/name,'assets/'+name)
+  for name,src in [('encoder','short_int8'),('decoder','decoder_model_merged_int8')]:
+   apk.write(root/'whisper/onnx'/(src+'.onnx'),'assets/'+name+'.onnx')
+  apk.write(deps.parent/'speech-notice.txt','assets/speech-notice.txt')

@@ -1,6 +1,6 @@
-# Pocket Live · English offline edition
+# Pocket Live 0.76 for Android
 
-Pocket Live is an English voice and keyboard controller for Android 7+ (API 24). It bundles Vosk English speech recognition, a local command grammar and a bounded planner. It handles supported actions and short sequences. It cannot answer arbitrary questions, analyze images or plan unfamiliar workflows.
+Pocket Live accepts English speech and text on Android 7+ (com.pocketharness.live). Basic commands run locally. Optional cloud tools can explain accessible screen text, compare items and help edit a whiteboard or draft.
 
 ## Start here
 
@@ -24,29 +24,28 @@ Submit a standalone command from home or from the bar over an unlocked app. “S
 
 Android forwards a request to a compatible Clock app. The app can show its own UI. “Sent to Clock” only indicates handoff. Verify important alarms in Clock. The startup dry run builds example requests and checks extras without starting activities.
 
-## Privacy and limitations
+## Cloud tools and privacy
 
-The APK requests RECORD_AUDIO and com.android.alarm.permission.SET_ALARM. Accessibility is optional and only needed for the floating bar. There is no INTERNET permission, remote model endpoint, chat client, screen capture service or system speech provider in this build. There is no key in the archive. Upgrading preserves the previous app data, including any encrypted provider settings, which this version does not read. Apps opened or operated by the controller may themselves use the network. Android's keyboard is a separate application.
+To try cloud assistance, configure your own provider and API key in DeepSeek settings. Provider requests can include your commands. Enable screen text only when you want to send accessible screen content to the provider. Test with a sample list such as “Oats 750 ml ₹90” and “Soy 1 L ₹129” and ask “Which gives me more for my money?” Check quantities and times yourself, especially multipacks and time ranges.
 
-The English voice model unpacks once into private storage. The optional instrumentation test uses a locally generated synthetic “open clock” recording. It never opens Clock or the microphone. Voice sessions use live audio only while listening. Partial results can preview a target. Actions require a final transcript or a submitted command. English recognition can mishear names and negations. The local checks for negation and sensitive labels are incomplete. Avoid private screens, payments and destructive commands. Never rely on the model to authorize a transaction. A recent control, tap, and answer are kept in memory for up to 90 seconds of inactivity. Changing target windows on a command or closing Live clears references.
+Use settings to turn screen text off again. The local “go offline” command has limited wording support. Avoid sensitive screens, payments and destructive commands. Accessibility can read screen content and act on controls. Check which field is focused before dictating text.
 
 ## Rebuild and verify
 
-Use JDK 17, Android SDK platform 35 (34 also supported) and Android Build Tools 35.0.0. Set ANDROID_HOME or ANDROID_SDK_ROOT to your SDK directory. A sibling ../toolchain directory with jdk and sdk subfolders is also supported. The shell scripts use Bash, Python 3 and zip. Run these commands from live/. Install curl for the first build. The build downloads the Vosk speech archive and the Vosk and JNA Android libraries to offline/deps, verifies SHA-256 digests, and creates a local debug signing key. Subsequent builds use the cached files. No model binaries are tracked. The optional English classifier is absent in a clean checkout, so the app uses explicit commands and conservative label matching.
+On Linux, install JDK 17, Android SDK platform 35 and Build Tools 35.0.0. Set ANDROID_HOME to the SDK directory and put the JDK tools on PATH. Install Bash, curl, zip, Python 3, NumPy, SciPy and libespeak-ng.so.1 (Debian package libespeak-ng1). From the repository root run
 
+    cd live
     bash build.sh
-    bash offline/check.sh
     python3 offline/verify.py
-
-The universal debug APK bundles arm64-v8a, armeabi-v7a, x86 and x86_64. Both 64-bit native libraries are checked for 16 KB load-segment alignment. A fresh build generates a new debug signing key. It cannot update an installation signed with another key. Never distribute a private signing key. This build targets SDK 34 and is intended for sideload testing, not Play Store distribution.
-
-For the optional audio smoke test install libespeak-ng, NumPy and SciPy, run `python3 offline/sample.py`, then rebuild. To run the optional instrumentation smoke test on a disposable unlocked Android test device with adb, install a build from the same checkout first. The test temporarily stops the app process, which can interrupt an active Accessibility connection. Skip this on your everyday device.
-
+    bash offline/check.sh
     bash offline/device/build-test.sh
-    adb install -r PocketHarness.apk
-    adb install build/offline-test.apk
-    adb shell am instrument -w com.pocketharness.offlinecheck/com.pocketharness.live.OfflineCheck
-    adb uninstall com.pocketharness.offlinecheck
+    bash offline/fixture/build.sh
+
+The first build downloads checksum-verified public Vosk English speech files and Android libraries including ONNX Runtime into offline/deps. It synthesizes audio cues locally and packages PocketHarness.apk with a local debug key. Use a clean checkout and keep this key private. An APK signed with a different key cannot update an existing installation.
+
+The six tool prompts ship as text. Model weights, training data and optional test datasets are excluded. The public build lacks the private parser, learned planning and reply assets and optional Whisper preview. Some workflows require these assets. The JVM suite skips PolicyTest when steps.bin is absent.
+
+The last two commands compile test APKs. Run device and visual evaluations only on a disposable emulator with synthetic data. The scripts can change device state and interrupt accessibility sessions.
 
 ## Third-party files
 

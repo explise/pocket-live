@@ -34,6 +34,163 @@ final class LivePanel {
     private final Runnable expire=context::clear;
     private final Runnable shrink=() -> idle("");
     private boolean compact;
+    private View replyView;
+    private String awaiting="",replyWindow="";
+    private long replyUntil;
+    private void forgetQuestion(){
+        awaiting="";
+        replyWindow="";
+        replyUntil=0;
+    }
+    private DecisionTurn turn;
+    private final class DecisionTurn {
+        final Journey host;
+        final Decision decision;
+        final FlowCard panel;
+        final String target;
+        final Runnable approved;
+        String words="";
+        int retries;
+        DecisionTurn(Journey host,Decision decision,FlowCard panel,Runnable approved){
+            this.host=host;this.decision=decision;this.panel=panel;this.approved=approved;
+            target=activeWindow(true);
+        }
+        boolean current(){return turn==this && host.current() && replyView==panel;}
+        boolean valid(){
+            return current() && SystemClock.elapsedRealtime()<host.deadline && Hybrid.enabled(service)
+                && !target.isEmpty() && !LiveRules.systemPrompt(target) && target.equals(activeWindow(true));
+        }
+        void prompt(){
+            if(!current())return;
+            if(!valid()){idle("Screen changed. Stopped.");return;}
+            if(service.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+                panel.cue("Microphone unavailable");return;
+            }
+            panel.cue("Say “"+decision.phrase+"” or “cancel”");
+            playCue(decision==Decision.SHARE?R.raw.share_prompt:R.raw.draft_prompt,this::listen);
+        }
+        void listen(){
+            if(!current() || dictating)return;
+            if(!valid()){idle("Screen changed. Stopped.");return;}
+            dictating=true;words="";
+            int attempt=retries;
+            try{
+                service.startActivity(new Intent(service,GoalActivity.class).putExtra("session",id)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_NO_ANIMATION));
+                ui.postDelayed(()->{
+                    if(current() && dictating && retries==attempt){stopVoice();failed();}
+                },15000);
+            }catch(RuntimeException e){stopVoice();failed();}
+        }
+        void failed(){
+            if(!current())return;
+            turn=null;panel.cue("Voice paused · No action taken");
+        }
+        void finish(){
+            Decision.Reply reply=decision.parse(words);
+            if(reply==Decision.Reply.CANCEL){
+                idle(decision==Decision.SHARE?"Cancelled · Excerpt kept on device":"Cancelled · Nothing sent");return;
+            }
+            panel.cue("Checking…");
+            ui.postDelayed(()->settled(reply,0),300);
+        }
+        void settled(Decision.Reply reply,int tries){
+            if(!current())return;
+            if(!valid()){
+                String w=activeWindow(true);
+                if(tries<4 && (w.isEmpty() || w.startsWith(service.getPackageName()+" / "))){
+                    ui.postDelayed(()->settled(reply,tries+1),140);return;
+                }
+                idle("Screen changed. Stopped.");return;
+            }
+            if(reply==Decision.Reply.ACCEPT){turn=null;approved.run();}
+            else if(retries++==0)prompt();
+            else failed();
+        }
+    }
+    private MarkedChoices marked;
+    private String ordinalWords="";
+    private android.media.MediaPlayer choiceCue;
+    private void stopCue(){
+        if(choiceCue!=null){choiceCue.release();choiceCue=null;}
+    }
+    private void askAloud(MarkedChoices panel,String target){
+        if(marked!=panel || dictating || !target.equals(window()))return;
+        Runnable listen=()->{
+            if(marked==panel && !dictating && target.equals(window()))listenForNumber();
+        };
+        playCue(R.raw.which_one,listen);
+    }
+    private void playCue(int resource,Runnable listen){
+        stopCue();
+        try{
+            choiceCue=android.media.MediaPlayer.create(service,resource);
+            if(choiceCue==null){listen.run();return;}
+            choiceCue.setOnCompletionListener(p->{
+                if(choiceCue!=p)return;
+                stopCue();
+                ui.postDelayed(listen,140);
+            });
+            choiceCue.setOnErrorListener((p,a,b)->{
+                if(choiceCue==p){stopCue();listen.run();}
+                return true;
+            });
+            choiceCue.start();
+        }catch(RuntimeException failure){stopCue();listen.run();}
+    }
+    private void listenForNumber(){
+        stopCue();
+        if(marked==null)return;
+        if(dictating){if(voiceActivity!=null)voiceActivity.finishSpeech();return;}
+        if(service.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            marked.title.setText("Tap a number");return;
+        }
+        MarkedChoices panel=marked;
+        ordinalWords="";dictating=true;panel.listening(true);
+        try{
+            service.startActivity(new Intent(service,GoalActivity.class).putExtra("session",id)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_NO_ANIMATION));
+            ui.postDelayed(()->{if(marked==panel && dictating){stopVoice();panel.listening(false);}},15000);
+        }catch(RuntimeException e){stopVoice();panel.listening(false);}
+    }
+    private void clearReply(){
+        stopCue();
+        if(turn!=null){turn=null;stopVoice();}
+        if(marked!=null){marker.clear();stopVoice();marked=null;ordinalWords="";}
+        if(replyView!=null)card.removeView(replyView);
+        replyView=null;
+    }
+    private void present(LiveReply reply){
+        endTalk();
+        reset();
+        pending.clear();
+        compact=false;
+        message.setVisibility(View.GONE);
+        status("");
+        row.removeAllViews();
+        row.addView(stop);
+        row.addView(keyboard);
+        row.addView(new View(service),new LinearLayout.LayoutParams(0,1,1));
+        row.addView(mic);
+        row.addView(new View(service),new LinearLayout.LayoutParams(dp(10),1));
+        row.addView(primary);
+        syncButtons();
+        if(reply.topic.equals("Timer") || reply.topic.equals("Alarm")){
+            awaiting=reply.topic;
+            replyUntil=SystemClock.elapsedRealtime()+45000;
+            replyWindow=window();
+        }
+        replyView=new ReplyView(service,style,reply,draft -> {
+            fieldText(draft);
+            startEditing();
+        });
+        card.addView(replyView,card.indexOfChild(row),new LinearLayout.LayoutParams(-1,-2));
+        layout();
+        replyView.setAlpha(.3f);
+        replyView.animate().alpha(1f).setDuration(130).start();
+        replyView.announceForAccessibility(reply.title+" "+reply.body);
+        ui.postDelayed(shrink,45000);
+    }
     private int remainingTurns;
     private boolean guided;
     private String voiceWindow="";
@@ -116,6 +273,7 @@ final class LivePanel {
     GoalActivity voiceActivity;
     private final LiveStyle style;
     private final LayoutParams lp;
+    VisualSession visualSession;
     private String goal;
     private English model;
     private English.Step action;
@@ -138,7 +296,17 @@ final class LivePanel {
         lp.softInputMode=LayoutParams.SOFT_INPUT_ADJUST_RESIZE;
         restingY=dp(32);
         style=new LiveStyle(service);
-        card=new LinearLayout(service);
+        card=new LinearLayout(service){
+            @Override public boolean dispatchTouchEvent(MotionEvent event){
+                int kind=event.getActionMasked();
+                if(kind==MotionEvent.ACTION_DOWN){holdingBar=true;invalidateDock();}
+                boolean handled=super.dispatchTouchEvent(event);
+                if(kind==MotionEvent.ACTION_UP || kind==MotionEvent.ACTION_CANCEL){
+                    holdingBar=false;scheduleDock();
+                }
+                return handled;
+            }
+        };
         card.setOrientation(LinearLayout.VERTICAL);
         if (Build.VERSION.SDK_INT>=30) {
             card.setOnApplyWindowInsetsListener((v,insets) -> {
@@ -150,9 +318,9 @@ final class LivePanel {
             });
         }
         card.setPadding(dp(7),dp(7),dp(7),dp(7));
-        GradientDrawable shell=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff22272a,0xff13171a});
+        GradientDrawable shell=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{0xff2e2a3c,0xff171620});
         shell.setCornerRadius(dp(31));
-        shell.setStroke(dp(1),0xff41484a);
+        shell.setStroke(dp(1),0xff544f61);
         card.setBackground(shell);
         card.setOnTouchListener((v,e) -> {
             if (e.getActionMasked()==MotionEvent.ACTION_OUTSIDE && editing) collapse();
@@ -202,7 +370,10 @@ final class LivePanel {
         primary.setOnClickListener(v -> idle(""));
         cancel=style.icon(R.drawable.ic_finish_voice,"Cancel task",true);
         cancel.setColorFilter(Color.WHITE);
-        cancel.setOnClickListener(v -> idle(""));
+        cancel.setOnClickListener(v -> {
+            if(visualSession!=null)visualSession.cancelWorking();
+            idle("");
+        });
         summary=new LinearLayout(service);
         summary.setOrientation(LinearLayout.VERTICAL);
         summary.setGravity(Gravity.CENTER_VERTICAL);
@@ -240,6 +411,7 @@ final class LivePanel {
                     case MotionEvent.ACTION_DOWN: y=e.getRawY(); dragging=false; break;
                     case MotionEvent.ACTION_MOVE:
                         if (!dragging && Math.abs(e.getRawY()-y)<ViewConfiguration.get(service).getScaledTouchSlop()) break;
+                        if(!dragging){restingY=lp.y;placedByHand=true;invalidateDock();}
                         dragging=true;
                         int max=service.getResources().getDisplayMetrics().heightPixels-card.getHeight()-dp(60);
                         restingY=Math.max(dp(4),Math.min(max,restingY+Math.round(y-e.getRawY())));
@@ -254,6 +426,7 @@ final class LivePanel {
         keyboard.setOnTouchListener(drag);
         field.setOnTouchListener(drag);
         field.setOnClickListener(v -> { if (!editing) startEditing(); });
+        visualSession=new VisualSession(service,this);
     }
     private int dp(int x) { return Math.round(x*service.getResources().getDisplayMetrics().density); }
     private void fieldText(String s) { field.replace(s==null?"":s); }
@@ -278,6 +451,7 @@ final class LivePanel {
     void show() {
         compose(false,"");
         wm.addView(card,lp);
+        scheduleDock();
         card.setAlpha(0f);
         card.setScaleX(.96f); card.setScaleY(.96f);
         card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(170)
@@ -300,6 +474,7 @@ final class LivePanel {
         lp.flags&=~LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
     }
     void close() {
+        if(visualSession!=null)visualSession.close();
         reset();
         marker.clear();
         context.clear();
@@ -310,13 +485,80 @@ final class LivePanel {
         service.unregisterReceiver(lock);
         wm.removeViewImmediate(card);
     }
+    private boolean placedByHand,holdingBar,pointingAtTarget;
+    private int dockGeneration;
+    private long lastMeasure;
+    private final Runnable dockCheck=this::measureBar;
+    private boolean automaticDock(){
+        return HarnessService.live==this && compact && !placedByHand && !holdingBar &&
+            !editing && !dictating && !pointingAtTarget && replyView==null && !waitingForAndroid;
+    }
+    private void invalidateDock(){
+        dockGeneration++;
+        ui.removeCallbacks(dockCheck);
+    }
+    void scheduleDock(){
+        if(!automaticDock())return;
+        invalidateDock();
+        long delay=Math.max(230,lastMeasure+750-SystemClock.uptimeMillis());
+        ui.postDelayed(dockCheck,delay);
+    }
+    private void measureBar(){
+        if(!automaticDock() || !card.isShown() || card.getHeight()<=0)return;
+        String target=window();
+        if(target.isEmpty() || LiveRules.systemPrompt(target))return;
+        lastMeasure=SystemClock.uptimeMillis();
+        int[] xy=new int[2];card.getLocationOnScreen(xy);
+        int ticket=dockGeneration,base=dp(32),anchor=xy[1]+lp.y-base;
+        int width=card.getWidth(),height=card.getHeight();
+        int min=Math.max(dp(42),anchor-dp(236));
+        int tall=dp(168);
+        BarClearance slots=new BarClearance(xy[0],width,height,anchor,min,dp(12));
+        READS.execute(()->{
+            int lift=new BarPlacement(slots,tall).measure(service,target);
+            ui.post(()->{
+                if(lift<0 || ticket!=dockGeneration || !automaticDock() || !card.isShown() ||
+                    width!=card.getWidth() || height!=card.getHeight() || !target.equals(window()))return;
+                int[] now=new int[2];card.getLocationOnScreen(now);
+                if(now[0]!=xy[0] || now[1]!=xy[1])return;
+                int desired=base+lift;
+                if(lp.y!=desired){lp.y=desired;moveCard();}
+            });
+        });
+    }
+    private boolean waitingForAndroid;
     private void layout() {
-        lp.width=Math.min(dp(compact?158:440),service.getResources().getDisplayMetrics().widthPixels-dp(28));
-        int maxY=service.getResources().getDisplayMetrics().heightPixels-dp(message.getVisibility()==View.VISIBLE?300:170);
+        invalidateDock();
+        lp.width=Math.min(dp(compact && replyView==null?158:440),service.getResources().getDisplayMetrics().widthPixels-dp(28));
+        int maxY=service.getResources().getDisplayMetrics().heightPixels-dp(replyView!=null?410:message.getVisibility()==View.VISIBLE?300:170);
         lp.y=editing?dp(10):Math.max(dp(4),Math.min(restingY,maxY));
         if (card.isAttachedToWindow()) wm.updateViewLayout(card,lp);
-        card.setVisibility(View.VISIBLE);
+        card.setVisibility(waitingForAndroid?View.INVISIBLE:View.VISIBLE);
+        scheduleDock();
     }
+    private void pointAt(Node target){
+        marker.show(target,true);
+        if(!card.isAttachedToWindow())return;
+        int generation=idForPoint++;
+        invalidateDock();pointingAtTarget=true;
+        ui.postDelayed(()->{
+            if(generation+1!=idForPoint || !card.isAttachedToWindow())return;
+            pointingAtTarget=false;
+            if(!editing && !placedByHand)layout();
+        },3200);
+        card.postOnAnimation(()->{
+            if(generation+1!=idForPoint || !card.isAttachedToWindow() || editing)return;
+            int[] pos=new int[2];
+            card.getLocationOnScreen(pos);
+            if(pos[0]>=target.x2 || pos[0]+card.getWidth()<=target.x1 ||
+                pos[1]>=target.y2 || pos[1]+card.getHeight()<=target.y1)return;
+            int shift=pos[1]+card.getHeight()-target.y1+dp(14);
+            lp.y=pos[1]>shift+dp(36)?lp.y+shift:dp(4);
+            wm.updateViewLayout(card,lp);
+
+        });
+    }
+    private int idForPoint;
     private void status(String s) {
         caption.setText(s);
         caption.setVisibility(s.isEmpty()?View.GONE:View.VISIBLE);
@@ -351,8 +593,10 @@ final class LivePanel {
     }
     private void startEditing() {
         endTalk();
+        if(visualSession!=null){visualSession.cancelPendingForInterruption();visualSession.stopSpeech();}
         reset();
         stopVoice();
+        if(visualSession!=null)visualSession.hideForInput();
         compose(true,"");
     }
     private void collapse() {
@@ -361,8 +605,10 @@ final class LivePanel {
         stopVoice();
         defocus();
         compose(false,"");
+        if(visualSession!=null)visualSession.onInputCancelled();
     }
     private void startVoice() {
+        if(visualSession!=null){visualSession.cancelPendingForInterruption();visualSession.stopSpeech();visualSession.hideForInput();}
         int token=reset();
         defocus();
         stageVoice(token);
@@ -386,13 +632,19 @@ final class LivePanel {
     boolean wantsVoice() { return dictating; }
     void transcript(String s) {
         if (!dictating) return;
+        if(turn!=null){turn.words=s;return;}
+        if(marked!=null){ordinalWords=s;return;}
         fieldText(voicePrefix.isEmpty()?s:voicePrefix+" "+s);
         ui.removeCallbacks(previewLater);
         marker.clear();
         ui.postDelayed(previewLater,180);
     }
-    void voiceStatus(String s) { if (dictating) status(guided?"Voice "+(3-remainingTurns)+" of 3 · "+s:s); }
+    void voiceStatus(String s) {
+        if(turn!=null && dictating){turn.panel.cue("Listening · “"+turn.decision.phrase+"” or “cancel”");return;}
+        if (dictating) status(guided?"Voice "+(3-remainingTurns)+" of 3 · "+s:s); }
     void voiceDone(String s) {
+        if(turn!=null){dictating=false;turn.failed();return;}
+        if(marked!=null){dictating=false;marked.listening(false);return;}
         reset();
         endTalk();
         dictating=false;
@@ -401,19 +653,46 @@ final class LivePanel {
     void voiceFinal() {
         if (!dictating || HarnessService.live!=this) return;
         dictating=false;
+        if(turn!=null){turn.finish();return;}
+        if(marked!=null){
+            MarkedChoices panel=marked;
+            int selected=Ordinal.index(ordinalWords,panel.count);
+            panel.listening(false);
+            if(LiveRules.endTalk(ordinalWords)){idle("");return;}
+            if(selected<0){panel.title.setText("Try a number");return;}
+            ui.postDelayed(()->{if(marked==panel && !dictating)panel.choose.select(selected);},350);
+            return;
+        }
         if (LiveRules.endTalk(field.command())) {
             fieldText("");
             idle("");
             return;
         }
-        submit();
+        submit(true);
     }
-    private void submit() {
+    private void submit(){submit(false);}
+    private void submit(boolean spoken) {
         if (dictating || field.command().isEmpty()) return;
         String text=field.command();
         defocus();
         fieldText("");
-        begin(text);
+        if(!awaiting.isEmpty() && SystemClock.elapsedRealtime()<replyUntil &&
+                !replyWindow.isEmpty() && !LiveRules.cancelled(text)){
+            String question=awaiting;
+            String target=replyWindow;
+            forgetQuestion();
+            String full=(question.equals("Timer")?"Start a timer for ":"Set an alarm for ")+text;
+            ClockCommand candidate=ClockCommand.parse(full,Calendar.getInstance());
+            if(candidate!=null && (candidate.hour>=0 || candidate.seconds>0)){
+                // A bare time is a draft. Never dispatch it automatically across a window change.
+                if(!target.equals(window())){idle("Screen changed. Ask again.");return;}
+                fieldText(full);
+                startEditing();
+                return;
+            }
+        }
+        forgetQuestion();
+        begin(text,spoken);
     }
     private void working(String phase) {
         compact=false;
@@ -471,11 +750,18 @@ final class LivePanel {
         endTalk();
         reset();
         pending.clear();
+        forgetQuestion();
         if (text.isEmpty()) { goal=null; compose(false,""); }
         else result(text);
     }
     private static final java.util.concurrent.ExecutorService READS=java.util.concurrent.Executors.newSingleThreadExecutor();
+    private GoGateway pendingGateway;
     private int reset() {
+        if(pendingGateway!=null){pendingGateway.cancel();pendingGateway=null;}
+        invalidateDock();pointingAtTarget=false;
+        waitingForAndroid=false;
+        idForPoint++;
+        clearReply();
         preview=Collections.emptyList();
         ui.removeCallbacks(previewLater);
         ui.removeCallbacks(shrink);
@@ -501,8 +787,910 @@ final class LivePanel {
         }
         completed(result);
     }
-    void resize(){ layout(); }
-    private void begin(String text) {
+    void resize(){
+        if(visualSession!=null)visualSession.onConfigurationChanged();
+        layout();
+    }
+    void onScreenEvent(){ if(visualSession!=null)visualSession.onScreenEvent(); }
+    int sessionPrepare(){ int token=reset(); pending.clear(); forgetQuestion(); endTalk(); stopVoice(); defocus(); fieldText(""); return token; }
+    void sessionWorking(String title,String phase){ goal=title; working(phase); }
+    void sessionIdle(String text){ idle(text); }
+    void sessionPresent(LiveReply reply){ present(reply); }
+    void sessionCompact(String note){ endTalk(); compose(false,note==null?"":note); }
+    void sessionHint(String note){ status(note==null?"":note); }
+    void sessionListen(){ startVoice(); }
+    void sessionNavigate(String request,ScreenGoal task,boolean spoken,String origin,String sessionId){
+        task.spoken=spoken; if(task.openResult)task.plannerSession=sessionId;
+        try{
+            String pkg=Offline.resolve(service,task);
+            if(pkg==null || pkg.equals(service.getPackageName())){ idle("Use the app’s full name."); return; }
+            if(!origin.equals(window()) || service.getSystemService(KeyguardManager.class).isKeyguardLocked()){
+                idle("Screen changed. Try again."); return;
+            }
+            if(!origin.startsWith(pkg+" / ") && !apply("open "+task.app,pkg,null)){ idle("App unavailable."); return; }
+            follow(request,task,pkg);
+        }catch(RuntimeException e){ idle("Couldn’t open "+task.app+"."); }
+    }
+    VisualSession visualSession(){ return visualSession; }
+    /** Routes a decoded voice transcript through the same path as voiceFinal -> submit(true). */
+    void testVoiceTurn(String transcript){
+        if(dictating){ fieldText(transcript); return; }
+        fieldText(transcript); submit(true);
+    }
+    void testTypedTurn(String text){
+        if(dictating) return;
+        fieldText(text); submit(false);
+    }
+    private static final java.util.concurrent.ExecutorService CLOUD=java.util.concurrent.Executors.newFixedThreadPool(2);
+    void cloud(String raw,boolean spoken){
+        visualSession.route(Hybrid.strip(raw),spoken);
+    }
+    void legacyCloud(String raw,boolean spoken){
+        cloudCall(Hybrid.strip(raw),UUID.randomUUID().toString(),null,spoken,null);
+    }
+    private void cloudCall(String request,String session,String excerpt,boolean spoken,String source){
+        int token=reset();
+        pending.clear();forgetQuestion();endTalk();stopVoice();defocus();fieldText("");
+        if(!Hybrid.enabled(service)){idle("Enable DeepSeek in Pocket Live first.");return;}
+        if(!Hybrid.allowed(request)){idle("Rephrase without private codes or conflicting instructions.");return;}
+        String origin=window();
+        if(service.getSystemService(KeyguardManager.class).isKeyguardLocked() || LiveRules.systemPrompt(origin)){
+            idle("Unlock and close any system prompt first.");return;
+        }
+        goal=request;
+        working(excerpt==null?"Asking DeepSeek":"Writing with DeepSeek");
+        Journey cardHost=new Journey(token,new ScreenGoal("DeepSeek","","Review"),"");
+        ui.postDelayed(()->{if(cardHost.current())idle("DeepSeek timed out.");},22000);
+        GoGateway gateway=new GoGateway();
+        pendingGateway=gateway;
+        CLOUD.execute(()->{
+            if(!cardHost.current())return;
+            try{
+                Hybrid result=new Hybrid(request,gateway.call(service,session,request,excerpt),excerpt!=null);
+                ScreenGoal task=result.task;
+                String pkg=task==null?null:Offline.resolve(service,task);
+                ui.post(()->{
+                    if(!cardHost.current())return;
+                    if(!Hybrid.enabled(service) || !origin.equals(window()) ||
+                        service.getSystemService(KeyguardManager.class).isKeyguardLocked()){
+                        idle("Screen changed. Try again.");return;
+                    }
+                    if(task!=null){
+                        if(pkg==null || pkg.equals(service.getPackageName())){idle("Use the app’s full name.");return;}
+                        task.spoken=spoken; if(task.openResult)task.plannerSession=session;
+                        try{
+                            if(!origin.startsWith(pkg+" / ") && !apply("open "+task.app,pkg,null)){
+                                idle("App unavailable.");return;
+                            }
+                            follow(request,task,pkg);
+                        }catch(RuntimeException e){idle("Couldn’t open "+task.app+".");}
+                    }else if(result.draft){
+                        Journey review=new Journey(reset(),cardHost.task,"");
+                        review.deadline=SystemClock.elapsedRealtime()+180000;
+                        String mailApp=MailComposer.supports(service,source)?source:null;
+                        String label="Open in mail";
+                        if(mailApp!=null){
+                            try{
+                                android.content.pm.PackageManager pm=service.getPackageManager();
+                                label="Open in "+pm.getApplicationLabel(pm.getApplicationInfo(mailApp,0));
+                            }catch(android.content.pm.PackageManager.NameNotFoundException ignored){idle("Mail app unavailable.");return;}
+                        }
+                        review.offer(spoken,Decision.OPEN,"DeepSeek  ·  Draft",result.title,result.body,label,()->{
+                            if(!origin.equals(window()) || service.getSystemService(KeyguardManager.class).isKeyguardLocked()){
+                                idle("Screen changed. Draft closed.");return;
+                            }
+                            boolean opened=MailComposer.open(service,new MailDraft("",result.title,result.body),mailApp);
+                            if(opened)HarnessService.stopLive();else idle("No mail app available.");
+                        });
+                    }else present(new LiveReply("DeepSeek","Answer",result.body,-1));
+                });
+            }catch(Exception e){
+                ui.post(()->{if(cardHost.current())idle(e instanceof SecurityException?"Check your OpenCode Go key.":
+                    e instanceof GoGateway.Busy?"OpenCode Go is rate limited. Try again later.":
+                    e instanceof java.net.SocketTimeoutException?"DeepSeek timed out.":
+                    e instanceof org.json.JSONException?"I couldn’t verify that plan.":"DeepSeek unavailable. Try again.");});
+            }
+        });
+    }
+    void follow(String raw,ScreenGoal task,String pkg){
+        int token=reset();
+        pending.clear();forgetQuestion();endTalk();stopVoice();defocus();fieldText("");
+        goal=raw;
+        Journey journey=new Journey(token,task,pkg);
+        if(task.objective!=null)new Guide(journey).start();else journey.start();
+    }
+    private final class Journey {
+        final int token;
+        final ScreenGoal task;
+        final PermissionWait permission=new PermissionWait();
+        boolean interrupted(String w,boolean initial,Runnable poll,Runnable resume){
+            long now=SystemClock.elapsedRealtime();
+            PermissionWait.Step state=permission.check(w,app,now,initial && (waitingForAndroid || now<deadline));
+            switch(state){
+                case NORMAL:return false;
+                case WAIT:
+                    waitingForAndroid=true;
+                    card.setVisibility(View.INVISIBLE);
+                    poll.run();
+                    break;
+                case RESUME:
+                    waitingForAndroid=false;
+                    deadline=now+5200;
+                    layout();
+                    resume.run();
+                    break;
+                case STOP:
+                    if(LiveRules.systemPrompt(w) || w.isEmpty())HarnessService.stopLive();
+                    else idle("The app changed. Task stopped.");
+                    break;
+            }
+            return true;
+        }
+        final String app;
+        int step,stable,oldHash,lastHash,choiceHash,choice=-1;
+        long deadline;
+        boolean pressed,entered;
+        SwitchStep switchStep;
+        StepModel policy;
+        ScreenGoal continuation;
+        String previous="";
+        Grounder ranker;
+        boolean modelLoaded;
+        ScreenVector encode(String w,AccessibleScreen screen,int at){
+            ScreenVector v=new ScreenVector(w,screen,task,at);
+            if(task.query!=null && !task.query.isEmpty()){
+                if(!modelLoaded){
+                    modelLoaded=true;
+                    try{ranker=new Grounder(service.getAssets().open("ground.bin"));}
+                    catch(java.io.IOException unavailable){ranker=null;}
+                }
+                v.rank(screen,task,ranker,previous);
+            }
+            return v;
+        }
+        int depth;
+        String phase="";
+        Journey(int token,ScreenGoal task,String app){this.token=token;this.task=task;this.app=app;}
+        boolean current(){return rules.current(token) && HarnessService.live==LivePanel.this;}
+        void start(){
+            try{policy=new StepModel(service.getAssets().open("steps.bin"));}
+            catch(Exception e){idle("The screen model is unavailable.");return;}
+            if(task.setting!=null)switchStep=new SwitchStep(task.setting);
+            deadline=SystemClock.elapsedRealtime()+5500;
+            progress();
+            later(120);
+        }
+        void render(String tag,String title,String sub,List<String> buttons,FlowCard.Choice action){
+            render(tag,title,sub,buttons,null,action);
+        }
+        void render(String tag,String title,String sub,List<String> buttons,List<String> details,FlowCard.Choice action){
+            if(!current())return;
+            clearReply();compact=false;message.setVisibility(View.GONE);status("");
+            row.removeAllViews();
+            replyView=new FlowCard(service,style,tag,title,sub,buttons,details,()->{
+                if(current())idle("");
+            },index->{
+                if(current() && SystemClock.elapsedRealtime()<deadline)action.select(index);
+                else if(current())idle("This choice expired.");
+            });
+            card.addView(replyView,card.indexOfChild(row),new LinearLayout.LayoutParams(-1,-2));
+            layout();replyView.setAlpha(.25f);replyView.setTranslationY(dp(8));
+            replyView.animate().alpha(1).translationY(0).setDuration(160).start();
+            replyView.announceForAccessibility(title);
+        }
+        void offer(boolean spoken,Decision choice,String tag,String title,String body,String button,Runnable approved){
+            render(tag,title,body,Collections.singletonList(button),i->{
+                if(turn!=null){turn=null;stopCue();stopVoice();}
+                approved.run();
+            });
+            if(!current() || !(replyView instanceof FlowCard))return;
+            FlowCard visible=(FlowCard)replyView;
+            if(spoken){
+                DecisionTurn prompt=new DecisionTurn(this,choice,visible,approved);
+                turn=prompt;
+                ui.postDelayed(prompt::prompt,250);
+            }
+            ui.postDelayed(()->{
+                if(current() && replyView==visible && SystemClock.elapsedRealtime()>=deadline)idle("");
+            },Math.max(0,deadline-SystemClock.elapsedRealtime())+50);
+        }
+        void askMarked(String w,List<Node> rows,FlowCard.Choice action){
+            clearReply();compact=false;message.setVisibility(View.GONE);status("");row.removeAllViews();
+            MarkedChoices panel=new MarkedChoices(service,style,task.app,rows,i->{
+                if(!current() || marked==null || dictating)return;
+                if(SystemClock.elapsedRealtime()>=deadline || !w.equals(window())){idle("The screen changed.");return;}
+                clearReply();
+                action.select(i);
+            },LivePanel.this::listenForNumber,()->{if(current())idle("");});
+            marked=panel;replyView=panel;
+            card.addView(panel,card.indexOfChild(row),new LinearLayout.LayoutParams(-1,-2));
+            layout();
+            panel.postDelayed(()->{
+                if(marked!=panel || !current() || !w.equals(window()))return;
+                int[] xy=new int[2];card.getLocationOnScreen(xy);
+                marker.number(rows,style,panel.choose,new Rect(xy[0],xy[1],xy[0]+card.getWidth(),xy[1]+card.getHeight()));
+            },180);
+            if(task.spoken)ui.postDelayed(()->{if(current())askAloud(panel,w);},310);
+            else panel.announceForAccessibility("Which one? "+rows.size()+" options");
+            ui.postDelayed(new Runnable(){
+                public void run(){
+                    if(!current() || marked!=panel)return;
+                    if(SystemClock.elapsedRealtime()>=deadline){idle("");return;}
+                    if(dictating){ui.postDelayed(this,400);return;}
+                    if(!w.equals(window())){idle("");return;}
+                    READS.execute(()->{
+                        AccessibleScreen tree=new AccessibleScreen(w);
+                        AccessibilityNodeInfo root=service.getRootInActiveWindow();
+                        boolean unchanged=false;
+                        try{
+                            if(root!=null && w.equals(root.getPackageName()+" / "+root.getWindowId())){
+                                tree.read(root,0);
+                                unchanged=tree.complete();
+                                for(Node r:rows){
+                                    boolean found=false;
+                                    for(Node b:tree.buttons)if(b.label.equals(r.label) && b.role.equals(r.role) &&
+                                        b.x1==r.x1 && b.y1==r.y1 && b.x2==r.x2 && b.y2==r.y2 &&
+                                        b.inResults==r.inResults && b.detail.equals(r.detail)){found=true;break;}
+                                    if(!found)unchanged=false;
+                                }
+                            }
+                        }catch(RuntimeException stale){unchanged=false;}
+                        finally{if(root!=null)root.recycle();}
+                        boolean valid=unchanged;
+                        ui.post(()->{
+                            if(!current() || marked!=panel)return;
+                            if(!valid && !dictating){idle("The choices moved. Ask again.");return;}
+                            ui.postDelayed(this,400);
+                        });
+                    });
+                }
+            },500);
+        }
+        void progress(){
+            String title=(pressed?"Checking ":"Finding ")+task.labels[step];
+            if(task.next!=null)title+=" → "+(task.next.launchOnly?task.next.app:task.next.setting.label);
+            if(task.draft() && step>0)title="Entering "+ScreenGoal.display(task.digits(task.labels.length-1));
+            if(phase.equals(title))return;
+            phase=title;
+            if(!task.verifiedPrefix.isEmpty())title=task.verifiedPrefix+" · "+title;
+            render(switchStep!=null?"Settings":task.app+"   ·   "+(step+1)+" of "+task.labels.length,title,goal,Collections.emptyList(),i->{});
+        }
+        void later(int ms){ui.postDelayed(()->{if(current())observe();},ms);}
+        void finish(boolean ok,String reason){
+            if(!current())return;
+            boolean watch=!task.stopwatch.isEmpty();
+            String title=ok?(watch?"Stopwatch "+task.stopwatch.toLowerCase(Locale.US):task.labels[step]+" opened"):"Task paused";
+            if(ok && task.draft())title=ScreenGoal.display(task.digits(step));
+            if(!task.verifiedPrefix.isEmpty())reason=task.verifiedPrefix+". "+reason;
+            String button=ok?(task.draft()?"Done":watch?(task.stopwatch.equals("Running")?"Pause stopwatch":"Resume stopwatch"):"Show controls"):"Check again";
+            deadline=SystemClock.elapsedRealtime()+30000;
+            render(task.app+(ok?"   ·   Verified":"   ·   Step "+(step+1)),title,reason,Collections.singletonList(button),i->{
+                if(!window().startsWith(app+" / ")){idle("Return to "+task.app+" first.");return;}
+                if(!ok){
+                    deadline=SystemClock.elapsedRealtime()+3000;stable=0;phase="";progress();later(50);
+                }else if(task.draft())idle("");
+                else if(watch)follow(button,ScreenGoal.parse(button),app);
+                else {
+                    ScreenGoal list=new ScreenGoal(task.app,"","Options");
+                    list.query="";
+                    follow("Show options",list,app);
+                }
+            });
+            ui.postDelayed(()->{if(current() && SystemClock.elapsedRealtime()>=deadline)idle("");},30050);
+        }
+        void observe(){
+            String w=window();
+            if(interrupted(w,!pressed && step==0 && depth==0 && !entered,()->later(180),()->{
+                stable=0;oldHash=0;lastHash=0;later(170);
+            }))return;
+            if(!w.startsWith(app+" / ") || LiveRules.systemPrompt(w)){
+                boolean expired=SystemClock.elapsedRealtime()>=deadline;
+                if(policy.predict(false,false,0,false,pressed,expired,false,!entered).equals("observe")
+                    && !entered && !expired && !LiveRules.systemPrompt(w)){later(100);return;}
+                finish(false,"Return to "+task.app+" to continue.");return;
+            }
+            entered=true;
+            int at=step;
+            READS.execute(()->{
+                AccessibleScreen screen=new AccessibleScreen(w);
+                AccessibilityNodeInfo root=service.getRootInActiveWindow();
+                try{
+                    if(root!=null && w.equals(root.getPackageName()+" / "+root.getWindowId()))screen.read(root,0);
+                }catch(RuntimeException stale){screen=new AccessibleScreen(w);}
+                finally{if(root!=null)root.recycle();}
+                ScreenVector v=encode(w,screen,at);
+                boolean heading=false;
+                for(String line:screen.lines)if(task.matches(at,line)){heading=true;break;}
+                boolean found=heading;
+                ui.post(()->{if(current() && step==at)decide(v,found);});
+            });
+        }
+        void browse(ScreenVector v){
+            boolean settings=!v.suggestions && app.equals("com.android.settings");
+            List<String> titles=new ArrayList<>(),notes=new ArrayList<>();
+            for(Node row:v.rows){
+                titles.add(row.label);notes.add(row.detail);
+                if(titles.size()==10)break;
+            }
+            deadline=SystemClock.elapsedRealtime()+30000;
+            render(task.app+"   ·   "+(v.suggestions?"Suggested":titles.size()==1?"1 match":titles.size()+" options"),task.query.isEmpty()?"Explore this screen":task.query,
+                v.suggestions?"Closest matches. Tap to highlight.":settings?"Choose a page to open.":"Choose a control to highlight.",titles,notes,index->{
+                    Node pick=v.rows.get(index);
+                    if(!v.window.equals(window())){idle("The screen changed. Ask again.");return;}
+                    // Resolve the same node from a fresh tree. Never parse screen text as a command.
+                    deadline=SystemClock.elapsedRealtime()+3500;
+                    render(task.app,"Checking "+pick.label,"Checking the current screen.",Collections.emptyList(),i->{});
+                    READS.execute(()->{
+                        AccessibilityNodeInfo root=service.getRootInActiveWindow();
+                        if(root==null){ui.post(()->{if(current())idle("The screen closed.");});return;}
+                        boolean found=false;
+                        try{
+                            if(v.window.equals(root.getPackageName()+" / "+root.getWindowId())){
+                                AccessibleScreen now=new AccessibleScreen(v.window);
+                                now.read(root,0);
+                                ScreenVector fresh=encode(v.window,now,step);
+                                found=v.suggestions==fresh.suggestions && v.rows.size()==fresh.rows.size();
+                                for(int n=0;found && n<v.rows.size();n++){
+                                    Node a=v.rows.get(n),b=fresh.rows.get(n);
+                                    found=a.label.equals(b.label) && a.detail.equals(b.detail) &&
+                                        a.role.equals(b.role) && a.selected==b.selected &&
+                                        a.x1==b.x1 && a.y1==b.y1 && a.x2==b.x2 && a.y2==b.y2;
+                                }
+                            }
+                        }catch(RuntimeException ignored){}finally{root.recycle();}
+                        boolean matched=found;
+                        ui.post(()->selectRow(v,pick,settings,matched));
+                    });
+                });
+            ui.postDelayed(()->{if(current() && SystemClock.elapsedRealtime()>=deadline)idle("");},30050);
+        }
+        void selectRow(ScreenVector v,Node pick,boolean settings,boolean found){
+            if(!current())return;
+            if(SystemClock.elapsedRealtime()>=deadline){idle("This choice expired.");return;}
+            if(!found || !v.window.equals(window())){idle("The choices moved. Ask again.");return;}
+            if(!settings){idle("");pointAt(pick);return;}
+            boolean clicked=false;
+            try{clicked=clickInWindow(v.window,pick);}catch(RuntimeException ignored){}
+            if(!clicked){idle("This row changed. Ask again.");return;}
+            ScreenGoal destination=new ScreenGoal(task.app,"",pick.label);
+            Journey verify=new Journey(reset(),destination,app);
+            verify.pressed=true;verify.oldHash=v.fingerprint;
+            verify.entered=true;
+            if(!task.query.isEmpty() && depth<3 && RowQuery.score(task.query,pick.label,"")==0){
+                verify.continuation=task;
+                verify.depth=depth+1;
+            }
+            verify.start();
+        }
+        void continueAfterSwitch(String origin,String done){
+            ScreenGoal next=task.next;
+            String pkg=task.resolvedNext;
+            if(pkg==null || !origin.equals(window())){idle(done+". Stopped because the screen changed.");return;}
+            next.verifiedPrefix=done;
+            try{
+                if(next.setting!=null){
+                    service.startActivity(Offline.settingsIntent(next.setting));
+                    follow(goal,next,pkg);
+                    return;
+                }
+                if(!next.launchOnly || !apply("open "+next.app,pkg,null))throw new IllegalStateException();
+            }catch(RuntimeException unavailable){idle(done+". Couldn’t open "+next.app+".");return;}
+            deadline=SystemClock.elapsedRealtime()+5000;
+            render("Verified",done,"Opening "+next.app,Collections.emptyList(),i->{});
+            verifyLaunch(pkg,origin,done,0);
+        }
+        void verifyLaunch(String pkg,String origin,String done,int hits){
+            ui.postDelayed(()->{
+                if(!current())return;
+                String w=window();
+                boolean found=w.startsWith(pkg+" / ");
+                if(found && hits>=1){idle("");return;}
+                if(LiveRules.systemPrompt(w)){idle(done+". Android needs your input.");return;}
+                if(SystemClock.elapsedRealtime()>=deadline || (!w.isEmpty() && !found && !w.equals(origin))){
+                    idle(done+". Couldn’t verify "+task.next.app+".");return;
+                }
+                verifyLaunch(pkg,origin,done,found?hits+1:0);
+            },180);
+        }
+        void switchAction(ScreenVector v,long now,boolean expired){
+            SwitchGoal goalState=task.setting;
+            String action=switchStep.evaluate(policy,v,expired);
+            if(action.equals("observe")){later(135);return;}
+            if(action.equals("verified")){
+                boolean changed=switchStep.attempted;
+                String label=goalState.label+" is "+goalState.state();
+                if(!task.verifiedPrefix.isEmpty())label=task.verifiedPrefix+" · "+label;
+                if(task.next!=null){continueAfterSwitch(v.window,label);return;}
+                String note=changed?"Checked in Android Settings.":"Already set. Nothing changed.";
+                deadline=now+30000;
+                render("Settings   ·   Verified",label,note,Collections.singletonList(changed?goalState.reverse():"Done"),i->{
+                    if(!changed){idle("");return;}
+                    if(!v.window.equals(window())){idle("The screen changed.");return;}
+                    String request=goalState.reverse();
+                    follow(request,ScreenGoal.parse(request),app);
+                });
+                ui.postDelayed(()->{if(current())idle("");},30050);
+                return;
+            }
+            if(action.equals("press") && v.window.equals(window())){
+                AccessibleScreen live=new AccessibleScreen(v.window);
+                try{clickInWindow(v.window,switchStep.candidate,live);}catch(RuntimeException ignored){}
+                if(!live.attemptedClick()){
+                    if(switchStep.stale(v.window) && v.window.equals(window())){later(150);return;}
+                    finish(false,"The control changed. Check the screen again.");return;
+                }
+                // A rejected or interrupted binder call can still take effect.
+                // Record the attempt and require observable evidence before finishing.
+                switchStep.record();
+                pressed=switchStep.attempted;deadline=now+5200;progress();later(300);return;
+            }
+            finish(false,switchStep.attempted?"I couldn’t verify the switch. I won’t tap it again.":
+                "I couldn’t identify one "+goalState.label+" switch.");
+        }
+        void decide(ScreenVector v,boolean heading){
+            long now=SystemClock.elapsedRealtime();
+            boolean expired=now>=deadline;
+            if(!v.window.equals(window())){
+                if(expired)finish(false,"The screen changed.");else later(110);
+                return;
+            }
+            if(switchStep!=null){switchAction(v,now,expired);return;}
+            stable=v.fingerprint==lastHash?stable+1:1;lastHash=v.fingerprint;
+            boolean ready=stable>=2 && !v.controls.isEmpty();
+            if(task.query!=null){
+                if(ready && stable>=4 && !v.rows.isEmpty()){browse(v);return;}
+                if(expired || ready && stable>=5){
+                    finish(false,"No matching rows are visible. Scroll and check again.");return;
+                }
+                later(120);return;
+            }
+            boolean more=step+1<task.labels.length;
+            boolean watch=!task.stopwatch.isEmpty();
+            boolean changed=pressed && oldHash!=v.fingerprint;
+            boolean reached=v.selected(task,step);
+            if(task.draft()){
+                if(step==0)reached=v.keypad();
+                else{
+                    boolean keypad=v.keypad();
+                    reached=keypad && pressed && v.timer.equals(ScreenGoal.display(task.digits(step)));
+                    if(!pressed && (!keypad || !v.timer.equals(ScreenGoal.display(task.digits(step-1)))))ready=false;
+                }
+            }else if(watch){
+                if(step==0)reached=reached || v.watch();
+                else reached=task.stopwatch.equals("Running")?v.labels.contains("lap") && v.labels.contains("pause"):
+                    v.labels.contains("start") && (v.active.contains("stopwatch")||v.labels.contains("reset"));
+            }else if(changed){
+                if(heading && v.matches.isEmpty())reached=true;
+                if(more)for(String name:v.labels)if(task.matches(step+1,name))reached=true;
+            }
+            if(choice>=0 && choiceHash!=v.fingerprint){choice=-1;finish(false,"The choices moved. Check the screen again.");return;}
+            String op=policy.predict(true,ready,choice>=0?1:v.matches.size(),reached,pressed,expired,more,!pressed);
+            if(op.equals("observe") && !expired){later(120);return;}
+            if(ready && reached && op.equals("advance") && more){
+                step++;pressed=false;choice=-1;stable=0;deadline=now+3600;progress();later(90);return;
+            }
+            if(ready && reached && op.equals("verified") && !more){
+                if(continuation!=null){
+                    Journey next=new Journey(reset(),continuation,app);
+                    next.depth=depth;next.entered=true;next.previous=task.labels[step];
+                    next.start();return;
+                }
+                finish(true,task.draft()?"Timer entered. Tap Start in Clock to begin.":watch?
+                    (task.stopwatch.equals("Running")?"Pause it here or keep using your phone.":"Resume whenever you’re ready."):
+                    "Explore the controls on this screen.");return;
+            }
+            if(ready && !reached && !pressed && op.equals("choose") && v.matches.size()>1 && v.matches.size()<=5){
+                deadline=now+30000;
+                askMarked(v.window,v.matches,i->{
+                    choiceHash=v.fingerprint;choice=i;deadline=SystemClock.elapsedRealtime()+1800;
+                    phase="";progress();later(10);
+                });
+                return;
+            }
+            if(ready && !reached && !pressed && !expired && op.equals("press") &&
+                    (v.matches.size()==1 || choice>=0 && choice<v.matches.size())){
+                Node target=v.matches.get(Math.max(0,choice));choice=-1;
+                if(!v.window.equals(window()) || LiveRules.manual(target.label)){finish(false,"The target changed.");return;}
+                boolean clicked=false;
+                try{clicked=clickInWindow(v.window,target);}catch(RuntimeException ignored){}
+                if(!clicked){finish(false,"That control isn’t available.");return;}
+                pressed=true;oldHash=v.fingerprint;deadline=now+3600;stable=0;progress();later(230);return;
+            }
+            finish(false,pressed?"I couldn’t verify the change. I won’t tap twice.":"I couldn’t find "+task.labels[step]+" here.");
+        }
+    }
+    /** One user objective, retained across choices. Every move is bound to a fresh observation. */
+    private final class Guide {
+        final Journey host;
+        final GoalPolicy.History history=new GoalPolicy.History();
+        final String objective;
+        GoalPolicy policy;
+        GuideScreen before;
+        final Set<String> visited=new HashSet<>();
+        final Set<String> seenScreens=new HashSet<>();
+        boolean auto,finalTap;
+        String focusPending;
+        boolean openedSearch,enteredQuery;
+        String handoffWindow;
+        boolean handoffOffered;
+        void offerHandoff(String w){
+            int id=++sequence;
+            handoffOffered=true;
+            String pkg=w.split(" / ",2)[0];
+            host.deadline=SystemClock.elapsedRealtime()+25000;
+            host.render(host.task.app,"Continue search?",
+                "The search box belongs to "+pkg+".",Collections.singletonList("Enter “"+host.task.searchText+"”"),
+                i->{
+                    if(sequence!=id || !w.equals(window())){idle("The search window changed.");return;}
+                    handoffWindow=w;prior="";
+                    host.deadline=SystemClock.elapsedRealtime()+3500;
+                    host.render(host.task.app,"Checking search box",objective,Collections.emptyList(),j->{});
+                    schedule(100);
+                });
+            ui.postDelayed(()->{if(host.current() && sequence==id)idle("");},25050);
+        }
+        Set<String> priorLines,priorResults;
+        String resultsWindow,openedLabel,candidateKey;
+        long candidateAt;
+        void openRow(GuideScreen screen,Node row){
+            int id=++sequence;
+            READS.execute(()->{
+                GuideScreen fresh=read(screen.window);
+                ui.post(()->{
+                    if(!host.current() || id!=sequence)return;
+                    if(fresh==null || !screen.window.equals(window()) || !screen.identity.equals(fresh.identity)
+                            || !fresh.tree.complete() || SystemClock.elapsedRealtime()>=host.deadline){
+                        idle("Results changed. Choose again in the app.");return;
+                    }
+                    boolean opened=false;
+                    try{opened=clickInWindow(screen.window,row);}catch(RuntimeException moved){}
+                    if(!opened){idle("That result moved. I stopped.");return;}
+                    openedLabel=row.label;
+                    host.deadline=SystemClock.elapsedRealtime()+3500;
+                    prior="";schedule(240);
+                });
+            });
+        }
+        String lastEvidence;
+        void answerResult(GuideScreen screen,boolean expired){
+            ScreenAnswer question=host.task.question;
+            ScreenAnswer.Answer answer=question.extract(screen.tree.evidence,openedLabel);
+            if(answer==null || !answer.evidence.equals(lastEvidence)){
+                lastEvidence=answer==null?null:answer.evidence;
+                if(!expired){schedule(260);return;}
+                idle("I couldn’t verify a single "+question.topic.toLowerCase(Locale.ROOT)+" in the visible text.");
+                return;
+            }
+            if(!screen.window.equals(window())){idle("");return;}
+            present(new LiveReply(host.task.app+" · "+question.topic,answer.value,answer.evidence,-1));
+            int active=idForPoint;
+            Runnable clearOnChange=new Runnable(){
+                public void run(){
+                    if(active!=idForPoint || HarnessService.live!=LivePanel.this)return;
+                    if(!screen.window.equals(window())){idle("");return;}
+                    ui.postDelayed(this,350);
+                }
+            };
+            ui.postDelayed(clearOnChange,350);
+        }
+        void searchResult(GuideScreen screen,boolean expired){
+            if(openedLabel!=null){
+                if(screen.opened(openedLabel)){
+                    if(host.task.plannerSession!=null){
+                        String excerpt=Hybrid.excerpt(screen.tree.evidence,openedLabel,host.task.app);
+                        if(excerpt.isEmpty() || !excerpt.equals(lastEvidence)){
+                            lastEvidence=excerpt;
+                            if(!expired){schedule(260);return;}
+                            idle("No stable text to share.");return;
+                        }
+                        if(!screen.window.equals(window())){idle("");return;}
+                        host.deadline=SystemClock.elapsedRealtime()+60000;
+                        host.offer(host.task.spoken,Decision.SHARE,host.task.app+"  ·  DeepSeek","Use this text?",excerpt,
+                            "Share with DeepSeek",()->{
+                                if(!screen.window.equals(window())){idle("Screen changed.");return;}
+                                int check=++sequence;
+                                host.render(host.task.app,"Checking the message",excerpt,Collections.emptyList(),j->{});
+                                READS.execute(()->{
+                                    GuideScreen fresh=read(screen.window);
+                                    boolean same=fresh!=null && fresh.tree.complete() && fresh.opened(openedLabel)
+                                        && excerpt.equals(Hybrid.excerpt(fresh.tree.evidence,openedLabel,host.task.app));
+                                    ui.post(()->{
+                                        if(!host.current() || sequence!=check)return;
+                                        if(!same || SystemClock.elapsedRealtime()>=host.deadline || !screen.window.equals(window())){
+                                            idle("The message changed. Nothing shared.");return;
+                                        }
+                                        String source=screen.window.startsWith(host.app+" / ")?host.app:null;
+                                        cloudCall(goal,host.task.plannerSession,excerpt,host.task.spoken,source);
+                                    });
+                                });
+                            });
+                    }else if(host.task.question!=null)answerResult(screen,expired);
+                    else idle("");
+                    return;
+                }
+                if(expired){idle("I couldn’t verify the opened item.");return;}
+                schedule(230);return;
+            }
+            if(!screen.window.equals(resultsWindow)){idle("The search screen changed.");return;}
+            if(expired){idle("Choose a result in the app.");return;}
+            List<Node> rows=screen.results(host.task.searchText,screen.tree.resultLists==1?priorResults:priorLines);
+            if(rows.isEmpty()){candidateKey=null;schedule(235);return;}
+            // Allow asynchronous results to settle before deciding uniqueness.
+            if(!screen.identity.equals(candidateKey)){
+                candidateKey=screen.identity;candidateAt=SystemClock.elapsedRealtime();schedule(450);return;
+            }
+            if(SystemClock.elapsedRealtime()-candidateAt<420){schedule(100);return;}
+            if(rows.size()==1){openRow(screen,rows.get(0));return;}
+            if(rows.size()>5){idle("Several matches. Narrow your search in the app.");return;}
+            host.deadline=SystemClock.elapsedRealtime()+30000;
+            int id=++sequence;
+            host.askMarked(screen.window,rows,i->{
+                if(id==sequence)openRow(screen,rows.get(i));
+            });
+            ui.postDelayed(()->{if(host.current() && sequence==id)idle("");},30050);
+        }
+        int searchRetries;
+        void search(GuideScreen screen,boolean expired){
+            String query=host.task.searchText;
+            if(enteredQuery){
+                if(host.task.openResult){searchResult(screen,expired);return;}
+                String q=ScreenGoal.clean(query);
+                for(String line:screen.tree.lines){
+                    String label=ScreenGoal.clean(line);
+                    if(priorLines.contains(line) || label.equals(q) || label.startsWith("search ") ||
+                            label.matches(".*\\b(no|zero|nothing|results|suggestions|searching)\\b.*"))continue;
+                    if((" "+label+" ").contains(" "+q+" ")){idle("");return;}
+                }
+                if(!expired){schedule(250);return;}
+                idle("Query entered. I couldn’t verify a match.");return;
+            }
+            if(expired){idle("I couldn’t find a clear search field.");return;}
+            if(screen.tree.fields.size()==1 && "Search".equals(screen.tree.fields.get(0).label)){
+                Node target=screen.tree.fields.get(0);
+                boolean written=false;
+                AccessibilityNodeInfo root=service.getRootInActiveWindow();
+                try{
+                    if(root!=null && screen.window.equals(window()) &&
+                        screen.window.equals(root.getPackageName()+" / "+root.getWindowId()))
+                        written=new AccessibleScreen(screen.window).search(root,target,query);
+                }catch(RuntimeException stale){written=false;}
+                finally{if(root!=null)root.recycle();}
+                if(!written){
+                    if(searchRetries++<2 && screen.window.equals(window())){prior="";schedule(180);return;}
+                    idle("I need an empty, editable search box.");return;
+                }
+                enteredQuery=true;resultsWindow=screen.window;
+                priorLines=new HashSet<>(screen.tree.lines);
+                // The search surface can overlay an unchanged, still-accessible backing list.
+                // Compare list results only against prior rows from that same surface.
+                if(host.task.openResult){
+                    priorResults=new HashSet<>();
+                    for(Node row:screen.tree.buttons)if(row.inResults)priorResults.add(row.label);
+                }
+                host.deadline=SystemClock.elapsedRealtime()+3500;
+                prior="";schedule(230);return;
+            }
+            if(!openedSearch && !screen.tree.editable && screen.tree.buttons.size()<60){
+                Node match=null;
+                for(Node b:screen.tree.buttons){
+                    String name=ScreenGoal.clean(b.label);
+                    if(!name.equals("search") && !name.equals("search "+ScreenGoal.clean(host.task.app)))continue;
+                    if(match!=null || !(b.searchBar || GuideScreen.allowed(b))){idle("Choose a search box in the app.");return;}
+                    match=b;
+                }
+                if(match!=null){
+                    openedSearch=true;
+                    if(!clickInWindow(screen.window,match)){idle("Search moved. Try again.");return;}
+                    prior="";host.deadline=SystemClock.elapsedRealtime()+3500;schedule(240);return;
+                }
+            }
+            schedule(250);
+        }
+        int scrolls;
+
+        String prior="";
+        int sequence;
+        boolean entered;
+        Guide(Journey host){this.host=host;objective=host.task.objective;auto=host.task.navigate;}
+        void schedule(int ms){
+            int id=++sequence;
+            ui.postDelayed(()->{if(host.current() && sequence==id)observe(id);},ms);
+        }
+        void start(){
+            host.deadline=SystemClock.elapsedRealtime()+5200;
+            host.render(host.task.app,host.task.searchText!=null?"Finding search":"Looking for a next step",objective,Collections.emptyList(),i->{});
+            schedule(180);
+        }
+        GuideScreen read(String w){
+            AccessibilityNodeInfo root=service.getRootInActiveWindow();
+            try{
+                if(root==null || !w.equals(root.getPackageName()+" / "+root.getWindowId()))return null;
+                AccessibleScreen tree=new AccessibleScreen(w);
+                tree.read(root,0);
+                return new GuideScreen(w,tree,!host.task.navigate);
+            }catch(RuntimeException stale){return null;}
+            finally{if(root!=null)root.recycle();}
+        }
+        void observe(int id){
+            String w=window();
+            boolean initial=history.steps==0 && !openedSearch && !enteredQuery && before==null && focusPending==null;
+            if(host.interrupted(w,initial,()->schedule(180),()->{
+                prior="";seenScreens.clear();schedule(170);
+            }))return;
+            boolean expected=handoffWindow==null?w.startsWith(host.app+" / "):handoffWindow.equals(w);
+            if(!expected || LiveRules.systemPrompt(w)){
+                if(openedSearch && !enteredQuery && !handoffOffered && !LiveRules.systemPrompt(w) &&
+                   SystemClock.elapsedRealtime()<host.deadline){
+                    if(w.isEmpty()){schedule(130);return;}
+                    GuideScreen next=read(w);
+                    if(next!=null && next.tree.fields.size()==1 && "Search".equals(next.tree.fields.get(0).label)
+                            && w.equals(window())){offerHandoff(w);return;}
+                    schedule(200);return;
+                }
+                if(!entered && !LiveRules.systemPrompt(w) && SystemClock.elapsedRealtime()<host.deadline){schedule(130);return;}
+                idle("The app changed. Guide paused.");return;
+            }
+            entered=true;
+            READS.execute(()->{
+                try{
+                    if(policy==null)policy=new GoalPolicy(service.getAssets().open("policy.bin"));
+                    GuideScreen screen=read(w);
+                    String kind=screen==null?"":screen.compose(policy,objective,history);
+                    ui.post(()->{if(host.current() && sequence==id)ready(screen,kind);});
+                }catch(Exception e){ui.post(()->{if(host.current() && sequence==id)idle("Guide unavailable.");});}
+            });
+        }
+        void ready(GuideScreen screen,String kind){
+            boolean expired=SystemClock.elapsedRealtime()>=host.deadline;
+            if(screen==null || !screen.window.equals(window()) || !screen.identity.equals(prior)){
+                prior=screen==null?"":screen.identity;
+                if(expired)idle("The screen hasn’t settled. Try again.");else schedule(155);
+                return;
+            }
+            if(host.task.searchText!=null){search(screen,expired);return;}
+            if(focusPending!=null){
+                for(Node field:screen.tree.fields)if(field.selected && field.label.equals(focusPending)){
+                    idle("");return;
+                }
+                if(!expired){schedule(180);return;}
+                idle("I couldn’t verify the cursor. Tap the field directly.");return;
+            }
+            if(before!=null && screen.identity.equals(before.identity)){
+                if(!expired){schedule(220);return;}
+                idle("The screen looks unchanged. I won’t repeat that step.");return;
+            }
+            String found=screen.destination(objective);
+            if(!found.isEmpty()){
+                if(auto){idle("");return;}
+                host.deadline=SystemClock.elapsedRealtime()+30000;
+                host.render(host.task.app+"   ·   Found",found,"You’re on the requested screen.",
+                        Collections.singletonList("Done"),i->idle(""));
+                ui.postDelayed(()->{if(host.current())idle("");},30050);
+                return;
+            }
+            if(auto && history.steps<6 && !finalTap && !expired && seenScreens.add(screen.identity)){
+                GoalPolicy.Decision step=screen.route(objective.substring(5),visited,scrolls);
+                if(step!=null){
+                    if(step.op==0){
+                        String name=ScreenGoal.clean(screen.tree.buttons.get(step.index).label);
+                        finalTap=name.replaceFirst(" tab$","").equals(ScreenGoal.clean(objective.substring(5)));
+                        visited.add(name);
+                        scrolls=0;
+                    }else scrolls+=step.op==1?1:-1;
+                    choose(screen,step);
+                    return;
+                }
+            }
+            auto=false;
+            boolean changed=before!=null;
+            if(history.steps>=8){idle("Guide paused after eight steps.");return;}
+            String tag=host.task.app+"   ·   Step "+(history.steps+1);
+            String title=objective.substring(0,1).toUpperCase(Locale.US)+objective.substring(1);
+            String note=changed?"Screen changed. Choose the next step.":"Choose a step to take.";
+            if(kind.equals("stop") && changed)note="Check whether you’re done. Close to finish.";
+            if(kind.equals("input_text") && screen.tree.focused)note="Enter the text in the app, then refresh.";
+            if(screen.picks.isEmpty())note="Continue in the app, then refresh.";
+            screen.titles.add("Refresh");screen.details.add("");
+            host.deadline=SystemClock.elapsedRealtime()+45000;
+            int id=++sequence;
+            host.render(tag,title,note,screen.titles,screen.details,i->{
+                if(id!=sequence)return;
+                if(i==screen.picks.size()){
+                    before=null;prior="";start();return;
+                }
+                choose(screen,screen.picks.get(i));
+            });
+            ui.postDelayed(()->{if(host.current() && sequence==id)idle("");},45050);
+        }
+        void choose(GuideScreen screen,GoalPolicy.Decision pick){
+            int id=++sequence;
+            if(!screen.window.equals(window())){idle("The screen changed.");return;}
+            String label=pick.op==0?screen.choices.get(pick.index).label:"more options";
+            host.render(host.task.app,auto?(pick.op==0?"Opening ":"Looking for ")+label:"Checking this step",objective,Collections.emptyList(),i->{});
+            READS.execute(()->{
+                GuideScreen fresh=read(screen.window);
+                ui.post(()->{
+                    if(!host.current() || sequence!=id)return;
+                    if(fresh==null || !screen.identity.equals(fresh.identity) || !screen.window.equals(window())){
+                        idle("The controls moved. No action taken.");return;
+                    }
+                    boolean sent=false;
+                    String title="";
+                    try{
+                        if(pick.op==0 && fresh.field(pick.index)){
+                            if(auto){idle("Choose a field first.");return;}
+                            Node target=fresh.choices.get(pick.index);
+                            AccessibilityNodeInfo root=service.getRootInActiveWindow();
+                            try{
+                                if(root!=null && screen.window.equals(root.getPackageName()+" / "+root.getWindowId()))
+                                    sent=new AccessibleScreen(screen.window).focus(root,target);
+                            }finally{if(root!=null)root.recycle();}
+                            if(sent)focusPending=target.label;
+                        }else if(pick.op==0){
+                            Node target=fresh.tree.buttons.get(pick.index);
+                            if(!GuideScreen.allowed(target)){idle("Use that control directly.");return;}
+                            title=target.label;
+                            sent=clickInWindow(screen.window,target);
+                        }else if(pick.op==1 || pick.op==2){
+                            AccessibilityNodeInfo root=service.getRootInActiveWindow();
+                            try{
+                                if(root!=null && screen.window.equals(root.getPackageName()+" / "+root.getWindowId()))
+                                    sent=new AccessibleScreen(screen.window).scroll(root,0,pick.op==1);
+                            }finally{if(root!=null)root.recycle();}
+                        }
+                    }catch(RuntimeException stale){sent=false;}
+                    if(!sent){idle("I couldn’t confirm this step. Check the app.");return;}
+                    history.add(screen.state,pick.op,title);
+                    before=screen;prior="";
+                    host.deadline=SystemClock.elapsedRealtime()+3300;
+                    schedule(300);
+                });
+            });
+        }
+    }
+    void event(String text){
+        EventPlan plan=EventPlan.parse(text);
+        if(plan==null)return;
+        int token=reset();
+        pending.clear();forgetQuestion();endTalk();stopVoice();defocus();fieldText("");
+        new CalendarAlarm(service,new CalendarAlarm.Host(){
+            public boolean current(){return rules.current(token) && HarnessService.live==LivePanel.this;}
+            public void close(){if(current())idle("");}
+            public void display(FlowCard view){
+                if(!current())return;
+                clearReply();compact=false;message.setVisibility(View.GONE);status("");
+                row.removeAllViews();
+                replyView=view;
+                card.addView(view,card.indexOfChild(row),new LinearLayout.LayoutParams(-1,-2));
+                layout();
+            }
+        },plan).start();
+    }
+    private void begin(String text,boolean spoken) {
+        if(visualSession.beginUtterance(text,spoken)) return;
+        if(visualSession.routeEarly(text,spoken)) return;
+        MarkorFlow.cancel();
+        if(MarkorFlow.start(service,text))return;
+        if(BoardActivity.launch(service,text,spoken))return;
+        if(Hybrid.explicit(text) || (Hybrid.enabled(service) && Hybrid.complex(text))){cloud(text,spoken);return;}
+        ContactDraft contact=ContactDraft.parse(text);
+        if(contact!=null){
+            idle("");
+            if(!ContactEditor.open(service,contact)){fieldText(text);startEditing();}
+            return;
+        }
+        MailDraft draft=MailDraft.parse(text);
+        if(draft!=null && !draft.name.isEmpty()){idle("");DraftActivity.launch(service,text);return;}
+        if(draft!=null){
+            idle("");
+            if(!MailComposer.open(service,draft)){fieldText(text);startEditing();}
+            return;
+        }
+        if(EventPlan.parse(text)!=null){
+            idle("");
+            EventActivity.launch(service,text);
+            return;
+        }
         int token=reset();
         pending.clear();
         expectedApp=null;
@@ -510,15 +1698,69 @@ final class LivePanel {
         working("Understanding");
         READS.execute(() -> {
             try {
+                ScreenGoal task=ScreenGoal.parse(text);
+                if(task!=null){
+                    task.spoken=spoken;
+                    String pkg=Offline.resolve(service,task);
+                    ui.post(()->{
+                        if(!rules.current(token))return;
+                        String w=window();
+                        if(pkg==null){idle(task.unavailable());return;}
+                        if(w.isEmpty() || LiveRules.systemPrompt(w)){idle("Open "+task.app+" first.");return;}
+                        if(task.setting!=null){
+                            try{service.startActivity(Offline.settingsIntent(task.setting));}
+                            catch(RuntimeException e){idle("Couldn’t open Settings.");return;}
+                        }else if(!w.startsWith(pkg+" / ")){
+                            try{if(!apply("open "+task.app,pkg,null)){idle("App unavailable.");return;}}
+                            catch(RuntimeException e){idle("Couldn’t open "+task.app+".");return;}
+                        }
+                        follow(text,task,pkg);
+                    });
+                    return;
+                }
+                if(!LiveRules.cancelled(text) && text.toLowerCase(Locale.US).startsWith("help me ") && text.length()>8 && text.length()<=150){
+                    ui.post(()->{
+                        if(!rules.current(token))return;
+                        String w=window();
+                        if(w.isEmpty() || LiveRules.systemPrompt(w)){idle("Switch to an unlocked app first.");return;}
+                        ScreenGoal guide=new ScreenGoal("Guide","","Guide");
+                        guide.objective=text.substring(8).trim();
+                        if(guide.objective.isEmpty()){idle("");return;}
+                        follow(text,guide,w.split(" / ",2)[0]);
+                    });
+                    return;
+                }
                 PhoneCommand phone=PhoneCommand.parse(text,Calendar.getInstance());
+                boolean audio=phone!=null && phone.kind.matches("mute|unmute|level|volume|up|down|increase|decrease|musicsearch|pause|play|previous|next");
+                LiveReply reply=audio?null:LiveReply.infer(service,text);
+                if(reply!=null){
+                    ui.post(() -> {
+                        if(!rules.current(token))return;
+                        String target=window();
+                        if(target.isEmpty() || LiveRules.systemPrompt(target)){
+                            idle("Switch to an unlocked app first.");
+                            return;
+                        }
+                        present(reply);
+                    });
+                    return;
+                }
                 if(phone!=null){
                     ui.post(() -> { dispatchPhone(phone,token,0); });
                     return;
                 }
                 English engine=Offline.english(service);
                 List<English.Step> plan=engine.plan(text);
+                LiveReply suggestion=plan.isEmpty()?PlanCard.suggest(service,text):null;
                 ui.post(() -> {
                     if (!rules.current(token)) return;
+                    if(plan.isEmpty() && Hybrid.enabled(service) && Hybrid.allowed(text)){cloud(text,spoken);return;}
+                    if(suggestion!=null){
+                        String target=window();
+                        if(target.isEmpty() || LiveRules.systemPrompt(target))idle("Switch to an unlocked app first.");
+                        else present(suggestion);
+                        return;
+                    }
                     if (plan.isEmpty()) {
                         idle(LiveRules.cancelled(text)?"Stopped. No action taken.":"Try “Open Clock”, “Tap Alarm” or “Read this screen”.");
                         return;
@@ -557,12 +1799,14 @@ final class LivePanel {
             default: capture(token,target);
         }
     }
-    private String window() {
+    private String window(){return activeWindow(false);}
+    private String activeWindow(boolean includeSelf) {
+        if (!includeSelf) return ScreenCapture.activeWindow(service);
         if (service.getSystemService(KeyguardManager.class).isKeyguardLocked()) return "";
         AccessibilityNodeInfo root=service.getRootInActiveWindow();
         if (root==null) return "";
         try {
-            if (root.getPackageName()==null || service.getPackageName().contentEquals(root.getPackageName())) return "";
+            if (root.getPackageName()==null) return "";
             return root.getPackageName()+" / "+root.getWindowId();
         } finally { root.recycle(); }
     }
@@ -591,7 +1835,16 @@ final class LivePanel {
             String answer=labels.isEmpty()?"No labeled buttons here.":android.text.TextUtils.join(" · ",labels);
             context.answered(goal,answer,SystemClock.elapsedRealtime());
             keepContext();
-            completed(answer);
+            if(!guided && pending.isEmpty() && !labels.isEmpty()){
+                List<String> chips=new ArrayList<>();
+                for(String name:labels){
+                    if(name.length()<=50 && !LiveRules.manual(name) && !LiveRules.cancelled(name)
+                            && !name.matches("(?i).*\\b(then|and)\\b.*"))chips.add("Highlight "+name);
+                    if(chips.size()==5)break;
+                }
+                present(new LiveReply("On screen",labels.size()==1?"One control":labels.size()+" controls",
+                    answer,-1,chips.toArray(new String[0])));
+            } else completed(answer);
             return;
         }
         if(action.kind.equals("selected")){
@@ -665,7 +1918,7 @@ final class LivePanel {
                 int next=reset();
                 ui.postDelayed(() -> advance(next),400);
             }
-            marker.show(b,true);
+            pointAt(b);
         } else runAction(token,"click #"+(match+1),screen.buttons,target);
     }
     private void focus(Node b) {
@@ -721,19 +1974,24 @@ final class LivePanel {
         }
         if(button!=null) marker.show(button,false);
     }
+    private boolean clickInWindow(String expected,Node button){
+        return clickInWindow(expected,button,new AccessibleScreen(expected));
+    }
+    private boolean clickInWindow(String expected,Node button,AccessibleScreen screen){
+        AccessibilityNodeInfo root=service.getRootInActiveWindow();
+        if(root==null)return false;
+        try{
+            return expected.equals(root.getPackageName()+" / "+root.getWindowId()) &&
+                expected.equals(window()) && screen.click(root,button);
+        }finally{root.recycle();}
+    }
     private boolean apply(String a,String pkg,Node button) {
         if (pkg!=null) {
             Intent i=service.getPackageManager().getLaunchIntentForPackage(pkg);
             if (i==null) return false;
             service.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true;
         }
-        if (button!=null) {
-            AccessibilityNodeInfo root=service.getRootInActiveWindow();
-            if (root==null) return false;
-            try {
-                return new AccessibleScreen(window()).click(root,button);
-            } finally { root.recycle(); }
-        }
+        if(button!=null)return clickInWindow(window(),button);
         if (a.equals("back")) return HarnessService.globalBack();
         if (a.equals("home")) return HarnessService.globalHome();
         if (a.startsWith("type ")) {

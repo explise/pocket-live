@@ -6,13 +6,14 @@ import java.util.regex.*;
 /** Standalone clock requests. No guessing missing units or AM/PM. */
 final class ClockCommand {
     final int hour, minute, seconds;
-    final boolean weekdays;
+    enum Schedule { ONCE, WEEKDAYS, WEEKENDS, DAILY }
+    final Schedule schedule;
     final String message;
-    private ClockCommand(int h,int m,int s,boolean repeat,String label){
-        hour=h; minute=m; seconds=s; weekdays=repeat; message=label;
+    private ClockCommand(int h,int m,int s,Schedule days,String label){
+        hour=h; minute=m; seconds=s; schedule=days; message=label;
     }
     private static ClockCommand error(String label){
-        return new ClockCommand(-1,0,0,false,label);
+        return new ClockCommand(-1,0,0,Schedule.ONCE,label);
     }
     private static final List<String> SMALL=Arrays.asList(
         "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" "));
@@ -27,7 +28,41 @@ final class ClockCommand {
         int units=words.length==1?0:SMALL.indexOf(words[1]);
         return units<0 || units>9 || (words.length==2 && units==0)?-1:10*(tens+2)+units;
     }
-    private static final String ALARM="(?:(?:set|create|add) (?:me )?(?:an? |the )?(?:weekday )?alarm|alarm|wake me up)";
+    private static final String ALARM="(?:(?:set|create|add) (?:me )?(?:an? |the )?(?:(?:weekday|weekend|daily) )?alarm|alarm|wake me(?: up)?)";
+    private static final Pattern PART=Pattern.compile("([a-z]+(?: [a-z]+)?|[0-9]{1,5}) (hours?|minutes?|seconds?)\\b");
+    static int duration(String value){
+        value=value.replaceAll("(?<=\\d)-(?=hour|minute|second)"," ")
+            .replaceFirst("^(?:half an hour|half hour|an? half hour)\\b","30 minutes")
+            .replaceFirst("^(?:a )?quarter (?:of )?an hour\\b","15 minutes")
+            .replaceFirst("^(an|one|[2-9]|two|three|four|five|six|seven|eight|nine) and a half hours?$","$1 hours 30 minutes")
+            .replaceFirst("^(an? hour|one hour) and a half$","1 hour 30 minutes")
+            .replaceFirst("^(a minute|one minute) and a half$","1 minute 30 seconds");
+        int total=0, previous=3601;
+        while(!value.isEmpty()){
+            Matcher part=PART.matcher(value);
+            if(!part.lookingAt())return -1;
+            String amount=part.group(1), unit=part.group(2);
+            int n=amount.matches("an?")?1:number(amount);
+            int scale=unit.startsWith("hour")?3600:unit.startsWith("minute")?60:1;
+            if(n<=0 || scale>=previous || (previous<3601 && n>=60))return -1;
+            total+=n*scale;
+            if(total>86400)return -1;
+            previous=scale;
+            value=value.substring(part.end());
+            if(value.isEmpty())break;
+            if(!value.startsWith(" "))return -1;
+            value=value.replaceFirst("^ (?:and )?","");
+            if(value.isEmpty())return -1;
+        }
+        return total;
+    }
+    private static String length(int seconds){
+        StringBuilder label=new StringBuilder("Timer ·");
+        if(seconds>=3600)label.append(" ").append(seconds/3600).append(" hr");
+        if(seconds/60%60>0)label.append(" ").append(seconds/60%60).append(" min");
+        if(seconds%60>0)label.append(" ").append(seconds%60).append(" sec");
+        return label.toString();
+    }
     static ClockCommand parse(String raw, Calendar now){
         if(raw.length()>480 || LiveRules.cancelled(raw)) return null;
         String s=raw.trim().toLowerCase(Locale.US).replaceAll("\\s+"," ")
@@ -38,23 +73,44 @@ final class ClockCommand {
             s.matches("(?:set|start|create) (?:a )?.+ timer");
         boolean alarm=s.matches(ALARM+"\\b.*");
         if(!alarm && !timer) return null;
-        if(timer || s.startsWith("wake me up in ") || s.matches(ALARM+" in .*")){
-            Matcher d=Pattern.compile("(?:(?:set|start|create) (?:a |the )?)?timer (?:for )?(.+?) (seconds?|minutes?|hours?)|(?:set|start|create) (?:a )?(.+?) (seconds?|minutes?|hours?) timer").matcher(s);
-            boolean relative=alarm && !timer;
-            if(relative) d=Pattern.compile("(?:wake me up|(?:set )?(?:an )?alarm) in (.+?) (seconds?|minutes?|hours?)").matcher(s);
+        if(timer || s.matches(ALARM+" in .*")){
+            Matcher d=Pattern.compile("(?:(?:set|start|create) (?:a |the )?)?timer (?:for )?(.+)|(?:set|start|create) (.+) timer").matcher(s);
+            if(!timer)d=Pattern.compile("(?:wake me(?: up)?|(?:set )?(?:an )?alarm) in (.+)").matcher(s);
             if(!d.matches()) return error("Try “Start a 20 minute timer”");
-            int i=d.group(1)!=null?1:3;
-            String unit=d.group(i+1);
-            int n=number(d.group(i)), sec=n*(unit.startsWith("hour")?3600:unit.startsWith("minute")?60:1);
-            if(sec<=0 || sec>86400) return error("Use 1 second to 24 hours");
-            return new ClockCommand(-1,0,sec,false,"Timer · "+n+" "+unit);
+            int sec=duration(d.group(1)!=null?d.group(1):d.group(2).replaceFirst("^a (?!(?:minute|second|hour|half|quarter)\\b)",""));
+            if(sec<=0)return error("Try “Start a timer for 5 minutes and 30 seconds”");
+            return new ClockCommand(-1,0,sec,Schedule.ONCE,length(sec));
         }
-        boolean repeat=s.contains(" weekday alarm") || s.endsWith(" on weekdays") || s.endsWith(" every weekday");
-        String time=s.replaceFirst("^"+ALARM+" ","").replaceFirst(" (?:on weekdays|every weekday)$","");
+        Schedule days=s.contains(" weekday alarm")?Schedule.WEEKDAYS:
+            s.contains(" weekend alarm")?Schedule.WEEKENDS:s.contains(" daily alarm")?Schedule.DAILY:Schedule.ONCE;
+        String time=s.replaceFirst("^"+ALARM+" ","");
+        Matcher schedule=Pattern.compile(" (on weekdays|every weekday|on weekends|every weekend|daily|every day)$").matcher(time);
+        if(schedule.find()){
+            if(days!=Schedule.ONCE)return error("Use one repeat schedule");
+            String rule=schedule.group(1);
+            days=rule.contains("weekday")?Schedule.WEEKDAYS:rule.contains("weekend")?Schedule.WEEKENDS:Schedule.DAILY;
+            time=time.substring(0,schedule.start());
+        }
+        boolean repeat=days!=Schedule.ONCE;
         boolean tomorrow=time.matches(".*\\btomorrow\\b.*");
         boolean today=time.matches(".*\\btoday\\b.*");
-        time=time.replaceFirst("^(?:for |at )?","").replaceFirst("^(?:today|tomorrow) (?:at )?| (?:today|tomorrow)$","")
-            .replaceFirst("([ap])\\.? ?m\\.?$","$1m");
+        time=time.replaceFirst("^(?:for |at )?","");
+        if(time.matches(".*\\b(?:morning|evening|afternoon)\\b.*") && time.matches(".*\\b(?:twelve|12)\\b.*"))
+            return error("Use noon or midnight for 12");
+        Matcher prefix=Pattern.compile("^(?:today|tomorrow) (morning|afternoon|evening) at (.+)$").matcher(time);
+        if(prefix.matches())time=prefix.group(2)+" in the "+prefix.group(1);
+        else time=time.replaceFirst(" (?:today|tomorrow) (morning|afternoon|evening)$"," in the $1")
+            .replaceFirst("^(?:today|tomorrow) (?:at )?| (?:today|tomorrow)$","");
+        Matcher period=Pattern.compile("^(.+) in the (morning|afternoon|evening)$").matcher(time);
+        if(period.matches()){
+            String expected=period.group(2).equals("morning")?"am":"pm";
+            time=period.group(1).replaceFirst("([ap])\\.? ?m\\.?$","$1m");
+            if(!time.endsWith(expected))time+=" "+expected;
+        }
+        time=time.replaceFirst("([ap])\\.? ?m\\.?$","$1m")
+            .replaceFirst("^([a-z]+|[0-9]{1,2}) o['’]?clock (am|pm)$","$1 $2")
+            .replaceFirst("^half past ([a-z]+|[0-9]+) ?(am|pm)$","$1:30 $2")
+            .replaceFirst("^(?:a )?quarter past ([a-z]+|[0-9]+) ?(am|pm)$","$1:15 $2");
         if((repeat && (today || tomorrow)) || (today && tomorrow)) return error("Use one date or weekdays");
         if(time.equals("noon")) time="12pm";
         if(time.equals("midnight")) time="12am";
@@ -74,7 +130,7 @@ final class ClockCommand {
         if(tomorrow && delta>=0) return error("Clock would ring today. Choose the date in Clock.");
         if(today && delta<=0) return error("That time has passed");
         if(delta==0 && !repeat) return error("Choose a different minute");
-        return new ClockCommand(h,m,0,repeat,String.format(Locale.US,"%s · %d:%02d %s",
-            repeat?"Weekdays":delta<0?"Tomorrow":"Today",h%12==0?12:h%12,m,h>=12?"PM":"AM"));
+        return new ClockCommand(h,m,0,days,String.format(Locale.US,"%s · %d:%02d %s",
+            days==Schedule.WEEKDAYS?"Weekdays":days==Schedule.WEEKENDS?"Weekends":days==Schedule.DAILY?"Every day":delta<0?"Tomorrow":"Today",h%12==0?12:h%12,m,h>=12?"PM":"AM"));
     }
 }

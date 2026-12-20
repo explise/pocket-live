@@ -19,8 +19,9 @@ rm -rf "$OUT"
 mkdir -p "$SRC/assets" "$OUT/classes" "$OUT/dex"
 cd "$OUT"
 python3 "$ROOT/offline/pack.py"
+python3 "$ROOT/offline/sample.py"
 DEPS="$ROOT/offline/deps"
-JARS=("$DEPS"/jna-5.18.1.jar "$DEPS"/vosk-android-0.3.75.jar)
+JARS=("$DEPS"/onnxruntime-android-1.22.0.jar "$DEPS"/jna-5.18.1.jar "$DEPS"/vosk-android-0.3.75.jar)
 
 echo "[1/6] aapt2: compile + link resources & manifest"
 "$BT/aapt2" compile --dir "$SRC/res" -o compiled.zip
@@ -30,7 +31,7 @@ mkdir -p gen
     -I "$PLATFORM" \
     --manifest "$SRC/AndroidManifest.xml" -A "$SRC/assets" \
     --min-sdk-version 24 --target-sdk-version 34 \
-    --version-code 32 --version-name "0.20.0-live" \
+    --version-code 90 --version-name "0.76.0-live" \
     --auto-add-overlay \
     --java gen \
     compiled.zip
@@ -65,13 +66,15 @@ echo "[5/6] zipalign"
 "$BT/zipalign" -f -p 4 full.apk aligned.apk
 
 echo "[6/6] sign (debug keystore)"
-KS="$ROOT/debug.keystore"
-if [ ! -f "$KS" ]; then
-  keytool -genkeypair -keystore "$KS" -storepass android -keypass android \
-    -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
-    -dname "CN=Pocket Harness Debug,O=PH,C=IN" >/dev/null 2>&1
+KS="${POCKET_KEYSTORE:-$ROOT/debug.keystore}"
+if [[ -z "${POCKET_KEYSTORE:-}" && ! -f "$KS" ]]; then
+    keytool -genkeypair -keystore "$KS" -storepass android -keypass android \
+        -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+        -dname "CN=Pocket Live Debug"
 fi
-"$BT/apksigner" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android \
+test -f "$KS"
+export POCKET_KEYSTORE_PASS="${POCKET_KEYSTORE_PASS:-android}"
+"$BT/apksigner" sign --ks "$KS" --ks-pass env:POCKET_KEYSTORE_PASS --key-pass env:POCKET_KEYSTORE_PASS --ks-key-alias "${POCKET_KEY_ALIAS:-androiddebugkey}" \
     --out "$ROOT/PocketHarness.apk" aligned.apk
 "$BT/apksigner" verify "$ROOT/PocketHarness.apk"
 

@@ -1,0 +1,6 @@
+English speech preview
+OpenAI Whisper tiny.en, ONNX conversion by onnx-community
+https://huggingface.co/onnx-community/whisper-tiny.en
+Revision 794207fec2761281fe63a23a94b7e9f53a4efbc1
+Apache License 2.0 (see Apache-2.0.txt)
+Changes include dynamic encoder positions, 8-bit weight quantization and exported tokenizer and feature tables for Android.
