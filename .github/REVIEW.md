@@ -7,9 +7,9 @@ being used. This PR does not change branch protection.
 | Result | Meaning | Next step |
 | --- | --- | --- |
 | Tests failed | Whitespace, reviewer tests or the offline Java suite failed. | Fix the first failing step and push. |
-| Blocked | At least one new major or critical issue scored 90 or higher and cited a changed line. | Verify the trigger and impact, then fix the defect or clarify the code and add a regression test. |
+| Blocked | At least one new major or critical issue scored 90 or higher and a second model call confirmed it on a changed line. | Verify the trigger and impact, then fix the defect or clarify the code and add a regression test. |
 | Review incomplete | The provider, coverage check or output validation failed. | Inspect the job summary. Retry transient errors. Split oversized or unsupported changes for separate review. |
-| Advisory | Lower severity or confidence. | Consider the suggestion during human review. |
+| Advisory | Lower severity, lower confidence, or disputed on verification. | Consider the suggestion during human review. |
 
 The confidence score is a model estimate. A valid line reference proves the line
 changed, not that a finding is correct. Check the surrounding code and reproduce

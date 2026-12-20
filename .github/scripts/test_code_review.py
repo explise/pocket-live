@@ -55,9 +55,26 @@ class ReviewTest(unittest.TestCase):
         for level, confidence, expected in [("major", 90, 1), ("critical", 100, 1),
                                              ("major", 89, 0), ("minor", 100, 0), ("suggestion", 99, 0)]:
             parsed = gate.validate(response(dict(FINDING, severity=level, confidence=confidence)), self.changes)
-            self.assertEqual(gate.report(parsed)[1], expected)
+            self.assertEqual(int(gate.candidate(parsed[0])), expected)
         self.assertEqual(gate.report(gate.validate(response(), self.changes))[1], 0)
-        self.assertEqual(gate.report(gate.validate(response(dict(FINDING, severity="minor"), FINDING), self.changes))[1], 1)
+        self.assertFalse(gate.blocks(dict(FINDING, confirmed=False)))
+
+    @patch.object(gate, "infer")
+    def test_verification(self, infer):
+        for votes, status in [('{"1":true}', 1), ('{"1":false}', 0)]:
+            infer.side_effect = [response(FINDING), completion(votes)]
+            verdict = gate.report(gate.review(self.patches, self.changes))
+            self.assertEqual(verdict[1], status)
+            self.assertEqual("disputed" in verdict[0], status == 0)
+        for votes in ['{}', '{"1":"false"}', '{"2":true}', '{"1":false,"1":true}']:
+            infer.side_effect = [response(FINDING), completion(votes)]
+            with self.assertRaises(gate.Incomplete):
+                gate.review(self.patches, self.changes)
+
+    @patch.object(gate, "infer", return_value=response(dict(FINDING, severity="minor")))
+    def test_no_second_call_for_advice(self, infer):
+        self.assertEqual(gate.report(gate.review(self.patches, self.changes))[1], 0)
+        infer.assert_called_once()
 
     def test_invalid_response_never_passes(self):
         for reply in ({}, completion("bad"), completion('{"findings":[]}', "length"),
@@ -69,7 +86,7 @@ class ReviewTest(unittest.TestCase):
                 gate.validate(reply, self.changes)
 
     def test_untrusted_output_is_rendered_as_text(self):
-        body, _ = gate.report(gate.validate(response(dict(FINDING, problem="~~~\n@everyone\n![tracking](https://example.org)")), self.changes))
+        body, _ = gate.report(gate.validate(response(dict(FINDING, severity="minor", problem="~~~\n@everyone\n![tracking](https://example.org)")), self.changes))
         self.assertNotIn("@everyone", body)
         self.assertEqual(body.count("~~~"), 2)
 
@@ -97,9 +114,12 @@ class ReviewTest(unittest.TestCase):
         ), patch.object(gate, "current", return_value={"changed_files": 1}), patch.object(
             gate, "pages", return_value=[FILE]
         ), patch.object(gate, "publish") as publish, patch.object(gate, "review") as review:
-            review.side_effect = [[], gate.validate(response(FINDING), self.changes), gate.Incomplete("provider down")]
+            review.side_effect = [[], [dict(gate.validate(response(FINDING), self.changes)[0], confirmed=True)],
+                                  gate.Incomplete("provider down"), []]
             self.assertEqual([gate.main() for _ in range(3)], [0, 1, 2])
             self.assertIn("Review incomplete", publish.call_args.args[1])
+            publish.side_effect = gate.Incomplete("stale")
+            self.assertEqual(gate.main(), 2)
 
     def test_error_body_never_logged(self):
         with patch.object(gate.urllib.request, "build_opener") as opener:

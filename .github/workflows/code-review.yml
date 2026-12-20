@@ -23,9 +23,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - name: Check whitespace on the proposed merge
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: git diff --check "$BASE_SHA" HEAD
+        run: git diff --check HEAD^1 HEAD
       - name: Test the review policy
         run: python3 -B -m unittest discover -s .github/scripts -v
       - name: Run Pocket Live offline checks
@@ -55,8 +53,8 @@ jobs:
           set -euo pipefail
           path="contents/.github/scripts/code_review.py?ref=$BASE_SHA"
           # PR 1 introduces the reviewer, so its base has no script yet.
-          if [[ "$PR_NUMBER" == 1 ]]; then
-            path="git/blobs/50c631067d3b8843d1f4b950962708136a134057"
+          if [[ "$GITHUB_REPOSITORY" == explise/pocket-live && "$PR_NUMBER" == 1 ]]; then
+            path="git/blobs/1ad0aedef504216eb5bbbbd7c17482a60f9fad97"
           fi
           gh api "repos/$GITHUB_REPOSITORY/$path" --jq .content | base64 --decode > reviewer.py
           test -s reviewer.py
