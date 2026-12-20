@@ -18,9 +18,19 @@ final class YouTubePlayback {
     private final HarnessService service;
     private final Consumer<String> reply;
     private final String action, opposite;
-    private final long deadline=SystemClock.elapsedRealtime()+4500;
+    private final long deadline=SystemClock.elapsedRealtime()+9000;
     private String window;
     private boolean revealed, pressed;
+    private int previousTime=-1;
+    private String duration;
+    private int remaining;
+    private boolean verifyNewAudio;
+    private int activeSamples;
+    static void verifySelection(boolean wasSilent,Consumer<String> reply){
+        if(!foreground()){reply.accept("You switched apps. Stopped.");return;}
+        start(PhoneCommand.playback("play"),reply);
+        if(active!=null)active.verifyNewAudio=wasSilent;
+    }
 
     static void cancel(){active=null;}
 
@@ -70,7 +80,7 @@ final class YouTubePlayback {
         try{
             if(!ready()){finish("Playback cancelled.");return;}
             if(SystemClock.elapsedRealtime()>=deadline){
-                finish(pressed?"Pressed "+action+" in YouTube. Playback unverified.":"No YouTube player found. Open a video first.");
+                finish(pressed?"Pressed "+action+" in YouTube. Playback unverified.":"I couldn’t verify playback in YouTube.");
                 return;
             }
             String current=ScreenCapture.activeWindow(service);
@@ -84,7 +94,7 @@ final class YouTubePlayback {
                     try{inspect(root);}finally{root.recycle();}
                 }
             }
-            if(active==this)UI.postDelayed(this::step,250);
+            if(active==this)UI.postDelayed(this::step,450);
         }catch(RuntimeException unavailable){finish("Couldn’t check the YouTube player.");}
     }
 
@@ -102,6 +112,45 @@ final class YouTubePlayback {
         CharSequence label=n.getContentDescription();
         if(label==null || label.length()==0)label=n.getText();
         return label==null?"":label.toString().trim();
+    }
+
+    // YouTube hides transport buttons during playback. Its accessible seek bar
+    // still exposes elapsed and total time. Require two increasing observations.
+    private static final java.util.regex.Pattern POSITION=java.util.regex.Pattern.compile(
+        "(?i)^(?:(\\d+) hours? )?(?:(\\d+) minutes? )?(\\d+) seconds? of (.+)$");
+    static int seconds(java.util.regex.Matcher time){
+        int value=0;
+        for(int i=1;i<=3;i++)value=value*60+(time.group(i)==null?0:Integer.parseInt(time.group(i)));
+        return value;
+    }
+    private boolean advancing(AccessibilityNodeInfo n,int depth){
+        if(--remaining<0 || depth>24 || n.isPassword() || !n.isVisibleToUser() ||
+                !APP.equals(String.valueOf(n.getPackageName())))return false;
+        if("android.widget.SeekBar".equals(String.valueOf(n.getClassName())) && n.refresh()){
+            java.util.regex.Matcher time=POSITION.matcher(String.valueOf(n.getContentDescription()));
+            if(time.matches()){
+                int position=seconds(time);
+                boolean moved=time.group(4).equals(duration) && position>previousTime && position-previousTime<=5;
+                previousTime=position;
+                duration=time.group(4);
+                return moved;
+            }
+        }
+        for(int i=0;i<n.getChildCount() && remaining>0;i++){
+            AccessibilityNodeInfo child=n.getChild(i);
+            if(child==null)continue;
+            try{if(advancing(child,depth+1))return true;}finally{child.recycle();}
+        }
+        return false;
+    }
+
+    private boolean visiblePlayer(AccessibilityNodeInfo root){
+        List<AccessibilityNodeInfo> players=root.findAccessibilityNodeInfosByViewId(APP+":id/watch_player");
+        try{
+            for(AccessibilityNodeInfo player:players)
+                if(player.isVisibleToUser() && APP.equals(String.valueOf(player.getPackageName())))return true;
+            return false;
+        }finally{for(AccessibilityNodeInfo n:players)n.recycle();}
     }
 
     private void inspect(AccessibilityNodeInfo root){
@@ -127,6 +176,14 @@ final class YouTubePlayback {
                     if(!pressed)finish("YouTube didn’t accept "+action+".");
                 }
                 return;
+            }
+            if(action.equals("Play")){
+                if(verifyNewAudio && service.getSystemService(android.media.AudioManager.class).isMusicActive()
+                        && visiblePlayer(root)){
+                    if(++activeSamples>=2){finish("YouTube video opened. Audio is playing.");return;}
+                }else activeSamples=0;
+                remaining=180;
+                if(advancing(root,0)){finish("YouTube is playing.");return;}
             }
             if(revealed || pressed)return;
             // Only reveal controls via a known YouTube player overlay, never a guessed screen coordinate.

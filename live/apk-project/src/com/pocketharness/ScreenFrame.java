@@ -28,7 +28,7 @@ final class ScreenFrame {
         Item(String id, String label, String role, String group, int order) {
             if (id == null || label == null || role == null || group == null) throw new IllegalArgumentException("item");
             if (!id.matches("n[1-9][0-9]?")) throw new IllegalArgumentException("id");
-            if (label.isEmpty() || label.length() > MAX_LABEL) throw new IllegalArgumentException("label");
+            if (label.isEmpty() || label.codePointCount(0,label.length()) > MAX_LABEL) throw new IllegalArgumentException("label");
             for (int i = 0; i < label.length(); i++) {
                 char c = label.charAt(i);
                 if (c < 0x20 || c == 0x7f || Character.isISOControl(c)) throw new IllegalArgumentException("control");
