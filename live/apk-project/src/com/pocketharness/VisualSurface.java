@@ -72,12 +72,12 @@ final class VisualSurface {
         return RENDERERS.containsKey(type);
     }
 
-    private static final int CARD_TOP = 0xff222329, CARD_BOTTOM = 0xff131519;
-    private static final int CARD_STROKE = 0xff42454c;
-    private static final int TEXT = 0xfff3f7f6, MUTED = 0xffb3b9c1, MINT = 0xff9cefdc, MINT_DIM = 0xff58cbb6;
-    private static final int WARM = 0xffffe2bd, ROW_BG = 0xff282a31, ROW_STROKE = 0xff393c44;
-    private static final int WIN_BG = 0xff173b37, WIN_STROKE = 0xff52cbb2, TIE_BG = 0xff2b2c21, TIE_STROKE = 0xffc9b374;
-    private static final int INK = 0xff0f1716;
+    private static final int CARD_TOP = 0xff272632, CARD_BOTTOM = 0xff191820;
+    private static final int CARD_STROKE = 0xff393745;
+    private static final int TEXT = 0xfffaf9fe, MUTED = LiveStyle.MUTED, MINT = LiveStyle.MINT, MINT_DIM = 0xff78758a;
+    private static final int WARM = LiveStyle.AMBER, ROW_BG = 0xff302f3b, ROW_STROKE = 0xff494653;
+    private static final int WIN_BG = 0xff353249, WIN_STROKE = LiveStyle.LILAC, TIE_BG = 0xff2b2c21, TIE_STROKE = 0xffc9b374;
+    private static final int INK = LiveStyle.INK;
 
     private final HarnessService service;
     private final WindowManager wm;
@@ -525,8 +525,8 @@ final class VisualSurface {
         header.setGravity(Gravity.CENTER_VERTICAL);
         ImageView glyph = new ImageView(service);
         glyph.setImageResource(R.drawable.ic_live);
-        glyph.setColorFilter(MINT);
-        header.addView(glyph, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        glyph.setColorFilter(plan.compare()!=null || plan.timeline()!=null?LiveStyle.LILAC:MINT);
+        header.addView(glyph, new LinearLayout.LayoutParams(dp(24), dp(24)));
         TextView source = eyebrow();
         LinearLayout.LayoutParams sourceLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         sourceLp.leftMargin = dp(8);
@@ -562,7 +562,7 @@ final class VisualSurface {
             VisualPlan.Card cardPart = plan.card();
             String titleText = cardPart != null ? cardPart.title : derivedTitle();
             String bodyText = cardPart != null ? cardPart.body : derivedBody();
-            TextView title = text(service, style, titleText, 23, TEXT, true);
+            TextView title = text(service, style, titleText, 24, TEXT, true);
             title.setLetterSpacing(-0.022f);
             title.setLineSpacing(dp(1), 1.02f);
             title.setPadding(0, dp(5), 0, dp(4));
@@ -570,7 +570,7 @@ final class VisualSurface {
             // The card already announces its summary once on presentation.
             content.addView(title);
             if (!bodyText.isEmpty()) {
-                TextView body = style.label(bodyText, 15, MUTED);
+                TextView body = style.label(bodyText, 16, MUTED);
                 body.setLineSpacing(dp(2), 1.08f);
                 body.setPadding(0, 0, 0, dp(2));
                 content.addView(body);
@@ -639,7 +639,7 @@ final class VisualSurface {
         String detail = derivedBody();
         if (!detail.isEmpty()) {
             TextView sub = style.label(detail, 12, MUTED);
-            sub.setSingleLine(true);
+            sub.setMaxLines(2);
             sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
             content.addView(sub);
         }
@@ -712,7 +712,7 @@ final class VisualSurface {
             values.setOrientation(LinearLayout.VERTICAL);
             values.setGravity(Gravity.END);
             values.setPadding(dp(8), 0, 0, 0);
-            TextView amount = text(service, style, row.shownText, 19, best ? (compare.tie ? WARM : MINT) : TEXT, true);
+            TextView amount = text(service, style, row.shownText, 19, best ? (compare.tie ? WARM : LiveStyle.LILAC) : TEXT, true);
             amount.setFontFeatureSettings("tnum");
             amount.setSingleLine(true);
             amount.setGravity(Gravity.END);
@@ -737,7 +737,7 @@ final class VisualSurface {
             box.addView(item, lp);
         }
         String noteText;
-        int noteColor = compare.tie ? WARM : MINT;
+        int noteColor = compare.tie ? WARM : LiveStyle.LILAC;
         if (compare.tie) {
             VisualPlan.RowValue best = compare.row(compare.lowestIds.get(0));
             String tieAmount = best.shownText;
@@ -776,7 +776,7 @@ final class VisualSurface {
             item.setPadding(dp(10), dp(9), dp(12), dp(9));
             item.setMinimumHeight(dp(54));
             if (entry.rank == 1) item.setBackground(style.surface(entry.tied ? TIE_BG : WIN_BG, 15));
-            TextView rank = style.label(entry.tied ? entry.rank + "=" : String.valueOf(entry.rank), 14, MINT);
+            TextView rank = style.label(entry.tied ? entry.rank + "=" : String.valueOf(entry.rank), 14, LiveStyle.LILAC);
             rank.setTypeface(style.font(true));
             rank.setGravity(Gravity.CENTER);
             rank.setBackground(style.surface(entry.tied ? TIE_BG : ROW_BG, 18));
@@ -799,7 +799,7 @@ final class VisualSurface {
             LinearLayout values = new LinearLayout(service);
             values.setOrientation(LinearLayout.VERTICAL);
             values.setGravity(Gravity.END);
-            TextView value = text(service, style, entry.valueText, 17, MINT, true);
+            TextView value = text(service, style, entry.valueText, 17, LiveStyle.LILAC, true);
             value.setSingleLine(true);
             value.setFontFeatureSettings("tnum");
             value.setGravity(Gravity.END);
@@ -886,12 +886,12 @@ final class VisualSurface {
             labels.setOrientation(LinearLayout.VERTICAL);
             labels.setPadding(dp(11), 0, 0, 0);
             TextView label = text(service, style, choice.label, 17, TEXT, true);
-            label.setSingleLine(true);
+            label.setMaxLines(3);
             label.setEllipsize(android.text.TextUtils.TruncateAt.END);
             labels.addView(label);
             if (!evidence.isEmpty() && !evidence.equalsIgnoreCase(choice.label)) {
-                TextView sub = style.label(evidence, 12, MUTED);
-                sub.setSingleLine(true);
+                TextView sub = style.label(evidence, 14, MUTED);
+                sub.setMaxLines(2);
                 sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
                 sub.setPadding(0, dp(2), 0, 0);
                 labels.addView(sub);
@@ -1003,7 +1003,7 @@ final class VisualSurface {
             line.setStrokeJoin(Paint.Join.ROUND);
             line.setColor(0xff79e8d4);
             labelFill.setStyle(Paint.Style.FILL);
-            labelFill.setColor(0xffffe2bd);
+            labelFill.setColor(LiveStyle.AMBER);
             labelText.setColor(0xff15201e);
             labelText.setAntiAlias(true);
             labelText.setTypeface(Typeface.DEFAULT_BOLD);
