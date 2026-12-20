@@ -24,6 +24,7 @@ final class AgentStep {
         if(a==null || !a.clickable || a.targetLabel.trim().isEmpty() || a.itemRole.matches("icon|region|switch|search")
             || a.targetRole.matches("(?i).*(Switch|Toggle|CheckBox|RadioButton|EditText|SeekBar).*")
             || risky(a.itemLabel) || risky(a.targetLabel))return false;
+        if(goal.image!=null)return a.itemRole.equals("photo");
         if(goal.media)return AppGoal.video(a) || AppGoal.navigation(a.targetLabel);
         // Generic browsing opens labeled controls only. A grouped row with an
         // unrelated child action must not delegate its authority to that child.

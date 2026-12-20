@@ -94,7 +94,37 @@ public final class AppGoalTest {
         assert AgentStep.parse("{\"tool\":\"tap\",\"id\":\"n1\"}",goal,screen("Send"),false)==null;
         System.out.println("Clarification safety, context, refinement, task isolation and limits passed");
     }
+    private static void pictures(){
+        List<ScreenBinding.Anchor> items=new ArrayList<>();
+        for(String label:new String[]{"Image of 7 Reasons You Should Adopt a Cat","Image of Domestic cat","Image of Sponsored content"}){
+            assert ImageRequest.picture("android.widget.Button",label,300,200,1080);
+            items.add(new ScreenBinding.Anchor("n"+(items.size()+1),label,"photo","",0,0,300,200,label,"Button",0,0,300,200,true,label));
+        }
+        ScreenBinding frame=new ScreenBinding("t","go",0,"browser / 1","digest",1,100,items);
+        assert !ImageRequest.picture("Button","Images",300,100,1080);
+        assert !ImageRequest.picture("ImageButton","Back",96,96,1080);
+        for(String command:new String[]{"Click on an image","tap the first picture","Please open a photo","click any one of these pictures","click on any picture on the screen"}){
+            AppGoal g=AppGoal.route(command,false);
+            assert g!=null && g.image.choose(g,frame)!=null && g.image.choose(g,frame).id.equals("n1"):command;
+        }
+        for(String command:new String[]{"Tap the 2nd image","click image 2","tap picture number two","select the domestic cat picture","open the picture of a domestic cat"}){
+            AppGoal g=AppGoal.route(command,true);
+            assert g!=null && g.image.choose(g,frame)!=null && g.image.choose(g,frame).id.equals("n2"):command;
+        }
+        for(String command:new String[]{"tap Images","don't tap the image","click an image then send it","search for a picture","open Photos"}){
+            assert AppGoal.route(command,false)==null:command;
+        }
+        for(String command:new String[]{"tap the cat picture","click image 12","tap third photo","click the dog picture"}){
+            AppGoal g=AppGoal.route(command,false);
+            assert g.image.choose(g,frame)==null:command;
+            assert g.clarifications.answer("Which picture?","The second one");
+            assert g.image.choose(g,frame).id.equals("n2");
+        }
+        assert AppGoal.route("Open YouTube and search for the second image",true).image==null;
+    }
+
     public static void main(String[] args)throws Exception{
+        pictures();
         modelLoop();
         clarification();
         String emojiTitle="🌊"+String.join("",Collections.nCopies(99,"a"));

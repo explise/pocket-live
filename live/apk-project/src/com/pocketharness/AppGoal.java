@@ -8,12 +8,17 @@ final class AppGoal {
     static final String YOUTUBE="com.google.android.youtube";
     final String request, app, topic;
     final boolean media;
+    final ImageRequest image;
     final Clarifications clarifications=new Clarifications();
     final List<String> history=new ArrayList<>();
     final Set<String> tried=new HashSet<>();
     boolean searched, selected;
     int scrolls;
     private AppGoal(String request,String app,String topic,boolean media){
+        this(request,app,topic,media,null);
+    }
+    private AppGoal(String request,String app,String topic,boolean media,ImageRequest image){
+        this.image=image;
         this.request=request;this.app=app;this.topic=topic;this.media=media;
     }
     private static final String YT="(?:the )?(?:you ?tube|yt)(?: app)?";
@@ -24,6 +29,8 @@ final class AppGoal {
             .replaceFirst("(?i)^(?:(?:please|can you|could you|would you|ask deep ?seek(?: to)?) +)+","");
         if(PhoneCommand.playback(s)!=null)return null;
         if(LiveRules.cancelled(s) || s.matches("(?i).*\\b(?:pay|buy|delete|subscribe|send|download|install|post|share|password|otp|sign in|log in|allow|grant|approve)\\b.*"))return null;
+        ImageRequest image=ImageRequest.parse(s);
+        if(image!=null)return new AppGoal(s,"this screen","",false,image);
         Matcher prefix=Pattern.compile("(?i)^(?:(?:open|launch|go to|start|in|on) )?"+YT+"[, ]+(?:(?:and then|and|then|to) )?"+VERB+" (.+)$").matcher(s);
         Matcher suffix=Pattern.compile("(?i)^"+VERB+" (.+?) (?:on|in|using) "+YT+"$").matcher(s);
         String topic=prefix.matches()?prefix.group(1):suffix.matches()?suffix.group(1):null;

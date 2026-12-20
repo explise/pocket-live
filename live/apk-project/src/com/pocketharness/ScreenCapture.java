@@ -157,6 +157,11 @@ final class ScreenCapture {
 
     static Capture capture(HarnessService service, String window, String turnId, String provider,
                            long consentRevision, long now) {
+        return capture(service,window,turnId,provider,consentRevision,now,false);
+    }
+
+    static Capture capture(HarnessService service, String window, String turnId, String provider,
+                           long consentRevision, long now, boolean picturesOnly) {
         if (!"direct".equals(provider) && !"go".equals(provider)) return fail("provider");
         String blocked = unsafeWindow(service, window);
         if (blocked != null) return fail(blocked);
@@ -167,7 +172,8 @@ final class ScreenCapture {
             if (root == null) return fail("window_changed");
             DisplayMetrics metrics = service.getResources().getDisplayMetrics();
             Collector collector = new Collector(pkg, metrics.widthPixels, metrics.heightPixels);
-            collector.images = Hybrid.imagesAllowed(service)
+            collector.picturesOnly = picturesOnly;
+            collector.images = !picturesOnly && Hybrid.imagesAllowed(service)
                 && !pkg.toLowerCase(Locale.ROOT).matches(".*(bank|wallet|password|authenticator|keychain|payment).*");
             collector.walk(root, 0, null, 0);
             if (collector.unsafe != null) return fail(collector.unsafe);
@@ -194,7 +200,8 @@ final class ScreenCapture {
         if (binding.expired(now)) return new Recheck(Status.STALE, null, null, "expired");
         String active = activeWindow(service);
         if (!frame.window.equals(active)) return new Recheck(Status.STALE, null, null, "window_changed");
-        Capture fresh = capture(service, frame.window, frame.turnId, frame.provider, frame.consentRevision, now);
+        Capture fresh = capture(service, frame.window, frame.turnId, frame.provider, frame.consentRevision, now,
+            !binding.anchors.isEmpty() && binding.anchors.get(0).itemRole.equals("photo"));
         if (!fresh.ok()) return new Recheck(Status.STALE, null, null, fresh.failure);
         if (!frame.sameSemantics(fresh.frame) || !frame.digest.equals(fresh.frame.digest))
             return new Recheck(Status.CONTENT_CHANGED, fresh.frame, fresh.binding, "content_changed");
@@ -258,6 +265,8 @@ final class ScreenCapture {
         private final List<Frag> fragments = new ArrayList<>();
         int visited, editableCount;
         boolean passwordSeen, loginSeen, images, imageBlocked, scrollUp, scrollDown;
+        boolean picturesOnly;
+        final List<Group> pictures = new ArrayList<>();
         final List<Group> icons = new ArrayList<>();
         Rect viewport;
         String unsafe;
@@ -341,6 +350,9 @@ final class ScreenCapture {
             ClickTarget click = inherited;
             if (n.isClickable() && n.isEnabled() && bounds != null) {
                 click = new ClickTarget(clicks++, own, cls, new Rect(bounds));
+                // Preserve individual web image buttons even inside a single collection row.
+                if (picturesOnly && !n.isCheckable() && ImageRequest.picture(cls,own,bounds.width(),bounds.height(),width))
+                    pictures.add(new Group(truncate(own,ScreenFrame.MAX_LABEL),"photo",bounds,false,click));
             }
             int col = collection;
             if (n.getCollectionItemInfo() != null) col = collections++;
@@ -452,6 +464,7 @@ final class ScreenCapture {
                     }
                 }
             }
+            if (picturesOnly) groups = pictures;
             groups.sort((a, b) -> a.rect.top != b.rect.top ? Integer.compare(a.rect.top, b.rect.top)
                 : Integer.compare(a.rect.left, b.rect.left));
             if (groups.isEmpty()) return fail("empty_screen");

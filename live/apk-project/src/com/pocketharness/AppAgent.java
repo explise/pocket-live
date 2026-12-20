@@ -23,7 +23,7 @@ final class AppAgent {
     private String prompt,lastPicture="";
     private final AgentTrace trace=new AgentTrace();
     private boolean entered, wasSilent, spoken;
-    private String question="", questionWindow="";
+    private String question="", questionWindow="", pictureDigest="";
     private long deadline, remaining;
     private final Runnable timeout=()->finish("I couldn’t verify the result in time.");
     private final Runnable answerTimeout=()->finish("No answer received. Task stopped.");
@@ -32,7 +32,7 @@ final class AppAgent {
 
     AppAgent(HarnessService service,LivePanel panel,AppGoal goal){
         this.service=service;this.panel=panel;this.goal=goal;
-        provider=Hybrid.visualAllowed(service)?GoCredential.binding(Hybrid.prefs(service)):null;
+        provider=goal.image==null && Hybrid.visualAllowed(service)?GoCredential.binding(Hybrid.prefs(service)):null;
     }
 
     void cancel(){
@@ -61,6 +61,15 @@ final class AppAgent {
         try{
             if(!current()){finish("Unlock your phone first.");return;}
             if(Hybrid.sensitive(goal.request)){finish("Keep private codes out of app tasks.");return;}
+            if(goal.image!=null){
+                questionWindow=ScreenCapture.activeWindow(service);
+                pkg=ScreenCapture.packageOf(questionWindow);
+                if(pkg.isEmpty() || pkg.equals(service.getPackageName()) || pkg.matches("(?i).*(bank|wallet|payment|password|authenticator|systemui|permissioncontroller).*")){
+                    finish("Use the floating bar over the picture you want.");return;
+                }
+                panel.sessionWorking(goal.request,"Looking for pictures");
+                observe(0);return;
+            }
             pkg=goal.media?AppGoal.YOUTUBE:Offline.resolve(service,goal.app);
             if(pkg==null || pkg.equals(service.getPackageName()) || pkg.matches("(?i).*(bank|wallet|payment|password|authenticator|systemui|permissioncontroller).*")){
                 finish("I couldn’t find a suitable app.");return;
@@ -101,7 +110,7 @@ final class AppAgent {
         if(Hybrid.sensitive(text) || !goal.clarifications.answer(question,text)){
             panel.showQuestion(false,"Give a short answer without private details.");return;
         }
-        question="";questionWindow="";
+        question="";if(goal.image==null)questionWindow="";
         spoken=byVoice;
         ui.removeCallbacks(answerTimeout);
         deadline=SystemClock.elapsedRealtime()+remaining;
@@ -117,9 +126,10 @@ final class AppAgent {
             try{
                 if(!current()){ui.post(()->finish("Task cancelled."));return;}
                 String window=ScreenCapture.activeWindow(service);
-                ScreenCapture.Capture snapshot=pkg.equals(ScreenCapture.packageOf(window))?
+                ScreenCapture.Capture snapshot=pkg.equals(ScreenCapture.packageOf(window)) &&
+                    (goal.image==null || questionWindow.equals(window))?
                     ScreenCapture.capture(service,window,session,provider==null?"go":provider.provider,
-                        provider==null?0:provider.consentRevision,SystemClock.elapsedRealtime()):null;
+                        provider==null?0:provider.consentRevision,SystemClock.elapsedRealtime(),goal.image!=null):null;
                 ui.post(()->observed(snapshot));
             }catch(RuntimeException error){ui.post(()->finish("Couldn’t read the current screen."));}
         }),delay);
@@ -129,6 +139,10 @@ final class AppAgent {
         if(cancelled)return;
         if(!current()){finish("Task cancelled.");return;}
         if(snapshot==null || !snapshot.ok()){
+            if(goal.image!=null){
+                finish(snapshot!=null && "empty_screen".equals(snapshot.failure)?
+                    "I couldn’t find a labeled picture I can tap here.":"I can’t use this screen for a picture tap.");return;
+            }
             if(snapshot==null && entered){finish("You switched apps. Stopped.");return;}
             if(snapshot!=null && !"empty_screen".equals(snapshot.failure) && !"window_changed".equals(snapshot.failure)){
                 finish("This screen can’t be used for this task.");return;
@@ -138,6 +152,13 @@ final class AppAgent {
         }
         entered=true;
         ScreenBinding screen=snapshot.binding;
+        if(goal.image!=null){
+            if(!pictureDigest.isEmpty() && !pictureDigest.equals(screen.digest)){
+                finish("The pictures changed. Try again.");return;
+            }
+            pictureDigest=screen.digest;
+            WORK.execute(()->choose(snapshot));return;
+        }
         boolean changed=!screen.digest.equals(previous);
         if(goal.selected){
             if(!changed && waits++<7){observe(300);return;}
@@ -246,7 +267,11 @@ final class AppAgent {
     private void choose(ScreenCapture.Capture snapshot){
         if(cancelled)return;
         try{
-            AgentStep step=provider==null?localStep(snapshot.binding):plan(snapshot);
+            AgentStep step=goal.image!=null?goal.image.choose(goal,snapshot.binding):provider==null?localStep(snapshot.binding):plan(snapshot);
+            if(step==null && goal.image!=null){
+                ui.post(()->ask("Which picture should I tap, counting from the top left?",snapshot.binding));
+                return;
+            }
             if(step==null){retry("Invalid or unsafe action. Use only available tools and current ids.");return;}
             if(step.tool.equals("stop")){
                 ui.post(()->finish("I couldn’t find a safe match in "+goal.app+"."));return;
@@ -257,6 +282,7 @@ final class AppAgent {
                 if(cancelled)return;
                 if(fresh.status!=ScreenCapture.Status.SAME || (step.tool.equals("scroll") &&
                         !(step.text.equals("up")?fresh.binding.scrollUp:fresh.binding.scrollDown))){
+                    if(goal.image!=null){finish("The pictures changed. Try again.");return;}
                     trace.rejected("Screen changed before execution. Replan from new ids.");observe(160);return;
                 }
                 execute(step,fresh.binding);
@@ -294,6 +320,7 @@ final class AppAgent {
                     break;
                 default:
                     AccessibilityNodeInfo root=ScreenCapture.rootFor(service,screen.window);
+                    if(root==null && goal.image!=null){finish("The picture disappeared.");return;}
                     if(root==null){retry("Target disappeared.");return;}
                     try{
                         switch(step.tool){
@@ -318,6 +345,7 @@ final class AppAgent {
                     }finally{root.recycle();}
             }
         }catch(RuntimeException blocked){dispatched=false;}
+        if(goal.image!=null){finish(dispatched?"Tapped the picture.":"I couldn’t tap that picture.");return;}
         previous=screen.digest;
         trace.executed(step,screen,dispatched);
         if(provider==null)goal.record(step.tool.equals("search_app")?"search":step.tool.equals("scroll")?"scroll":step.id,screen,dispatched);
@@ -363,7 +391,7 @@ final class AppAgent {
         CharSequence value=n.getText();
         if(value==null || value.length()==0)value=n.getContentDescription();
         if(value==null || !ScreenCapture.targetLabel(value).equals(a.targetLabel))return false;
-        if(provider!=null && (AgentStep.risky(value.toString()) ||
+        if((provider!=null || goal.image!=null) && (AgentStep.risky(value.toString()) ||
             (n.getContentDescription()!=null && AgentStep.risky(n.getContentDescription().toString()))))return false;
         return !value.toString().matches("(?is).*\\b(ad|sponsored|buy|subscribe|install|purchase|join|send|delete|share|pay|allow|confirm)\\b.*");
     }

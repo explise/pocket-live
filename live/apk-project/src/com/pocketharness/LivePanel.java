@@ -685,7 +685,7 @@ final class LivePanel {
         endTalk();
         if(answering()){
             questionTurn++;stopVoice();rules.reset();
-            showQuestion(true,"Reply to DeepSeek");return;
+            showQuestion(true,"Your answer");return;
         }
         if(visualSession!=null){visualSession.cancelPendingForInterruption();visualSession.stopSpeech();}
         reset();
@@ -697,7 +697,7 @@ final class LivePanel {
         endTalk();
         if(answering()){
             questionTurn++;rules.reset();stopVoice();defocus();
-            showQuestion(false,"Reply to DeepSeek");return;
+            showQuestion(false,"Your answer");return;
         }
         reset();
         stopVoice();
@@ -953,7 +953,7 @@ final class LivePanel {
         if(owner!=appAgent || !answering())return;
         int ticket=++questionTurn;
         stopLocalSpeech();stopVoice();defocus();fieldText("");
-        showQuestion(false,owner.sameSource()?"One question · Reply to DeepSeek":"Task paused");
+        showQuestion(false,owner.sameSource()?"One question":"Task paused");
         if(!spoken || !owner.sameSource())return;
         localVoice=new BoardVoice(service,ok->{
             if(ticket!=questionTurn || owner!=appAgent || !answering())return;
