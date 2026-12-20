@@ -16,6 +16,34 @@ final class BoardNotes {
         if(s.matches("(?:(?:open|make|create|start) (?:a )?(?:new )?|new )white ?board(?: and (?:start )?take notes| and start taking notes)?|(?:start )?taking notes|take (?:some )?notes(?: for me| while i (?:talk|speak))?"))return Request.CREATE;
         return Request.NONE;
     }
+    // A draft request can select all notes or exactly one. Never guess a missing index.
+    private static final Pattern DRAFT = Pattern.compile(
+        "^(?:please )?(?:draft|write|compose) (?:an? )?(?:e-?mail|mail) (?:from|using|with) "
+        + "(?:(?:(?:my|the|this|these) )?(?:(?:last|latest|current) )?(?:white ?board(?: notes)?|board(?: notes)?|notes)"
+        + "|((?:the )?(?:note (?:number )?[a-z0-9]+|[a-z0-9]+ note))(?: (?:from|on) (?:my |the |this )?(?:latest |last )?(?:white ?board|board))?)$");
+    static String draftSelection(String raw){return draftSelection(raw,false);}
+    static String draftSelection(String raw,boolean spoken){
+        Matcher request=DRAFT.matcher(raw.trim().toLowerCase(Locale.US).replaceFirst("[.?!]$","").replaceAll("\\s+"," "));
+        if(!request.matches())return null;
+        String selection=request.group(1);
+        // English ASR often transcribes "two" as "to". Only resolve it in spoken draft review.
+        if(spoken && "note to".equals(selection))return "note two";
+        return selection==null?"all":selection;
+    }
+    String selectedNotes(String selection){
+        if(selection==null || notes.isEmpty())return null;
+        if(!selection.equals("all")){
+            int index=position(selection,notes.size());
+            return index<0 || index>=notes.size()?null:notes.get(index);
+        }
+        StringBuilder body=new StringBuilder();
+        for(int i=0;i<notes.size();i++){
+            if(i>0)body.append('\n');
+            if(checklist)body.append(checked.get(i)?"[x] ":"[ ] ");
+            body.append(notes.get(i));
+        }
+        return body.toString();
+    }
     static boolean stop(String s){
         return s.trim().toLowerCase(Locale.US).matches("(?:done|all done|stop|stop listening|stop taking notes|finish|save (?:the )?(?:notes|board)|finish notes)[.!]?");
     }

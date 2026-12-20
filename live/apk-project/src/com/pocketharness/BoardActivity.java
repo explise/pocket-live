@@ -34,6 +34,42 @@ public final class BoardActivity extends Activity {
         LinearLayout v=new LinearLayout(this);v.setGravity(Gravity.CENTER_VERTICAL);return v;
     }
     private LinearLayout.LayoutParams flex(){return new LinearLayout.LayoutParams(0,-2,1);}
+    // Resolve only after an explicit draft request. Keep text in Pocket Live until reviewed.
+    static boolean reviewNotes(Context c,String raw,BoardNotes current,boolean spoken){
+        String selection=BoardNotes.draftSelection(raw,spoken);
+        if(selection==null)return false;
+        if(c.getSystemService(KeyguardManager.class).isKeyguardLocked()){
+            Toast.makeText(c,"Unlock to review your notes",Toast.LENGTH_SHORT).show();return true;
+        }
+        BoardNotes source=current;
+        if(source==null){
+            SharedPreferences store=c.getSharedPreferences("whiteboards",MODE_PRIVATE);
+            String id=store.getString("latest","");
+            source=new BoardNotes();
+            try{
+                JSONObject saved=new JSONObject(store.getString(id,"{}"));
+                JSONArray notes=saved.getJSONArray("notes");
+                for(int i=0;i<notes.length();i++)source.notes.add(notes.getString(i));
+                source.title=saved.optString("title","Untitled");
+                source.checklist=saved.optBoolean("checklist",false);
+                JSONArray checked=saved.optJSONArray("checked");
+                if(checked!=null)for(int i=0;i<checked.length();i++){
+                    int at=checked.optInt(i,-1);
+                    if(at>=0 && at<source.notes.size())source.checked.set(at);
+                }
+            }catch(JSONException malformed){
+                Toast.makeText(c,"No saved notes to draft from",Toast.LENGTH_SHORT).show();return true;
+            }
+        }
+        String body=source.selectedNotes(selection);
+        if(body==null || body.trim().isEmpty() || body.length()>2000){
+            Toast.makeText(c,body!=null && body.length()>2000?"Too long. Try a single note.":"No matching note",Toast.LENGTH_SHORT).show();
+            return true;
+        }
+        String title=selection.equals("all") && !source.title.equals("Untitled")?source.title:"Whiteboard notes";
+        DraftActivity.launchReview(c,"",title,body,spoken);
+        return true;
+    }
     static boolean launch(Context c,String raw,boolean spoken){
         boolean draw=Sketch.request(raw) || spoken && Sketch.words(raw).equals("started diagram");
         BoardNotes.Request mode=draw?BoardNotes.Request.CREATE:BoardNotes.request(raw);
@@ -919,8 +955,13 @@ public final class BoardActivity extends Activity {
         if(diagram!=null && showMap && sketch!=null)diagram.preview(sketch,null);
     }
     void commit(String text){
+        if(VisualPlanner.offlineCommand(Hybrid.strip(text))){
+            stopDrawing();discardPreview();Hybrid.turnOff(this,true);refreshSketch(false);
+            hint.setText("Offline mode · On device");return;
+        }
         if(finishingDiagram)return;
         if(matches!=null){chooseBoard(text);return;}
+        if(reviewNotes(this,text,board,true)){pauseMic(null);return;}
         if(sketch==null && Sketch.request(text)){
             sketch=new Sketch();showMap=true;board.checklist=false;board.clearChoice();
             if(board.title.equals("Untitled"))board.title="Live diagram";

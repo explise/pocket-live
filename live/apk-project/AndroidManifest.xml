@@ -9,6 +9,7 @@
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent>
         <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
+        <intent><action android:name="android.intent.action.SENDTO"/><data android:scheme="mailto"/></intent>
         <intent><action android:name="android.settings.WIFI_SETTINGS"/></intent>
         <intent><action android:name="android.settings.BLUETOOTH_SETTINGS"/></intent>
         <intent><action android:name="android.intent.action.SHOW_ALARMS"/></intent>
@@ -35,7 +36,7 @@
         </activity>
 
         <activity android:name=".BoardActivity" android:exported="false" />
-        <activity android:name=".DraftActivity" android:exported="false" android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />
+        <activity android:name=".DraftActivity" android:exported="false" android:taskAffinity="com.pocketharness.live.draft" android:excludeFromRecents="true" android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />
         <activity android:name=".EventActivity" android:exported="false" android:excludeFromRecents="true" android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />
         <activity android:name=".GoalActivity" android:exported="false" android:excludeFromRecents="true" android:taskAffinity="com.pocketharness.live.goal" android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />
         <service android:name=".LiveTile" android:label="Pocket Live"

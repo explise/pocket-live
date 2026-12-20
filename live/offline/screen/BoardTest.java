@@ -5,6 +5,22 @@ public final class BoardTest {
             assert BoardNotes.request(s)==BoardNotes.Request.CREATE:s;
         for(String s:new String[]{"Don't open a whiteboard","take notes and send to joe","Open whiteboard then delete","What is a whiteboard?"})
             assert BoardNotes.request(s)==BoardNotes.Request.NONE:s;
+        BoardNotes forDraft=new BoardNotes();
+        forDraft.notes.add("Initial plan");forDraft.notes.add("Private note");forDraft.replace(0,"Revised plan");
+        assert "Revised plan".equals(forDraft.selectedNotes(BoardNotes.draftSelection("Draft an email from note one")));
+        assert "Private note".equals(forDraft.selectedNotes(BoardNotes.draftSelection("Write an email using the second note on my board")));
+        String homophone="Draft an email from note to";
+        assert "Private note".equals(forDraft.selectedNotes(BoardNotes.draftSelection(homophone,true)));
+        assert forDraft.selectedNotes(BoardNotes.draftSelection(homophone,false))==null;
+        assert BoardNotes.position("note to",2)==-1;
+        assert BoardNotes.draftSelection(homophone+" Alex",true)==null;
+        assert new BoardNotes().selectedNotes(BoardNotes.draftSelection(homophone,true))==null;
+        assert "Revised plan\nPrivate note".equals(forDraft.selectedNotes(BoardNotes.draftSelection("Draft an email from my latest whiteboard.")));
+        assert forDraft.selectedNotes(BoardNotes.draftSelection("Compose an email from note 3"))==null;
+        forDraft.checklist=true;forDraft.checked.set(0);
+        assert "[x] Revised plan\n[ ] Private note".equals(forDraft.selectedNotes(BoardNotes.draftSelection("Draft an email with these notes")));
+        for(String s:new String[]{"Email my notes","Don't draft an email from my board","Write an email from my notes and send it","Draft an email from note 3 to Jo"})
+            assert BoardNotes.draftSelection(s)==null:s;
         assert BoardNotes.request("Show my notes")==BoardNotes.Request.SHOW;
         assert BoardNotes.request("Resume taking notes")==BoardNotes.Request.RESUME;
         assert BoardLookup.parse("started a checklist called shopping",false)==null;

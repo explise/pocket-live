@@ -1,6 +1,18 @@
 package com.pocketharness.live;
 public final class MailTest {
     public static void main(String[] args){
+        assert "alex@example.com".equals(MailDraft.spokenRecipient("To alex at example dot com"));
+        assert "jo@example.org".equals(MailDraft.spokenRecipient("No, change it to jo at example dot org."));
+        assert MailDraft.spokenRecipient("alex at example dot com and send it")==null;
+        assert MailDraft.openReviewedDraft("Open draft.");
+        assert "Demo Mail".equals(MailDraft.openDraftApp("Please open the draft in Demo Mail."));
+        assert "gmail".equals(MailDraft.openDraftApp("open draft in gmail"));
+        for(String s:new String[]{"open draft","open draft in","open draft in Mail or Gmail",
+            "open draft in Gmail and send","send draft in Mail","don't open draft in Gmail",
+            "open draft in Demo Mail now","open draft in Demo Mail, then send"})
+            assert MailDraft.openDraftApp(s)==null:s;
+        for(String s:new String[]{"Don't open draft","open draft and send it","send now","yes","open"})
+            assert !MailDraft.openReviewedDraft(s):s;
         MailDraft d=MailDraft.parse("Compose an email to alex@example.com with subject Lunch plans and body Meet at noon");
         assert d.to.equals("alex@example.com") && d.subject.equals("Lunch plans") && d.body.equals("Meet at noon");
         d=MailDraft.parse("draft a mail to a.b+test@example.org subject: Q&A saying I’m free at 5 & 6. Are you?");

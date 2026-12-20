@@ -57,6 +57,22 @@ final class MailDraft {
            rest.matches("(?i).*\\b(?:and|or|to|then|at|dot|cancel|stop|me|my|the|a|an|from|with|no|not|all|everyone)\\b.*"))return null;
         return new MailDraft("",title,message,rest);
     }
+    static String spokenRecipient(String text){
+        String clean=text.trim().replaceFirst("[.!?]$","")
+            .replaceFirst("(?i)^(?:(?:no|actually)[, ]+)?(?:change (?:it|the recipient) to|to|use|i meant) +","");
+        return address(clean);
+    }
+    static boolean openReviewedDraft(String text){
+        return text.trim().matches("(?i)^(?:please )?open (?:the )?draft[.!]?$");
+    }
+    private static final Pattern OPEN_IN=Pattern.compile(
+        "(?i)^(?:please +)?open (?:the )?draft in +([a-z0-9][a-z0-9'’-]*(?: +[a-z0-9][a-z0-9'’-]*){0,4})[.!?]?$");
+    static String openDraftApp(String words){
+        Matcher match=OPEN_IN.matcher(words.trim());
+        if(!match.matches())return null;
+        String label=match.group(1).replaceAll(" +"," ");
+        return label.matches("(?i).*\\b(?:and|or|then|send|now|cancel|delete|don't|not)\\b.*")?null:label;
+    }
     static String address(String value){
         String address=value.trim().replaceAll("(?i) +at +","@").replaceAll("(?i) +dot +",".");
         if(address.length()>254 || address.indexOf('@')>64 ||

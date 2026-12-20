@@ -20,19 +20,32 @@ public final class DraftActivity extends Activity {
     private LinearLayout sheet;
     private EditText to,subject,body;
     private MailDraft source;
+    private Speech reviewVoice;
+    private TextView voiceHint;
+    private int turnsLeft;
+    private boolean startVoice;
+    private String reviewedAddress;
+    private MailComposer.Editors choices;
     static void launch(Context context,String request){
         Intent i=new Intent(context,DraftActivity.class).putExtra("request",request);
-        if(!(context instanceof Activity))i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        context.startActivity(i);
+        startReview(context,i);
     }
     /** Review-only draft from a verified visual session. Never sends. */
     static void launchReview(Context context,String name,String subject,String body){
+        launchReview(context,name,subject,body,false);
+    }
+    static void launchReview(Context context,String name,String subject,String body,boolean spoken){
         Intent i=new Intent(context,DraftActivity.class)
+            .putExtra("voice_review",spoken)
             .putExtra("draft_name",name==null?"":name)
             .putExtra("draft_subject",subject==null?"":subject)
             .putExtra("draft_body",body==null?"":body);
-        if(!(context instanceof Activity))i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        context.startActivity(i);
+        startReview(context,i);
+    }
+    private static void startReview(Context context,Intent intent){
+        // DraftActivity has its own task affinity. Replacing its root cannot clear the board.
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        context.startActivity(intent);
     }
     private EditText field(int id,String hint,String value,int type,int limit){
         EditText v=new EditText(this);
@@ -53,6 +66,8 @@ public final class DraftActivity extends Activity {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         String raw=getIntent().getStringExtra("request");
         boolean review=getIntent().hasExtra("draft_name");
+        startVoice=review && state==null && getIntent().getBooleanExtra("voice_review",false)
+            && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED;
         if(review){
             source=MailDraft.review(getIntent().getStringExtra("draft_name"),
                 getIntent().getStringExtra("draft_subject"),getIntent().getStringExtra("draft_body"));
@@ -65,7 +80,7 @@ public final class DraftActivity extends Activity {
         window.setGravity(Gravity.BOTTOM);
         window.setBackgroundDrawable(new ColorDrawable(0));
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|
-                                WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+                                (startVoice?WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN:WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE));
         ScrollView scroll=new ScrollView(this);
         sheet=new LinearLayout(this);
         sheet.setOrientation(LinearLayout.VERTICAL);
@@ -101,6 +116,11 @@ public final class DraftActivity extends Activity {
         subject=field(2,"Subject (optional)",source.subject,InputType.TYPE_TEXT_FLAG_CAP_SENTENCES,1000);
         body=field(3,"Message",source.body,InputType.TYPE_TEXT_FLAG_MULTI_LINE,2000);
         body.setMaxLines(5);body.setImeOptions(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        if(startVoice){
+            voiceHint=style.label("Say the recipient’s email address",15,0xffa6efdd);
+            voiceHint.setPadding(0,style.dp(8),0,style.dp(8));
+            sheet.addView(voiceHint);
+        }
         LinearLayout buttons=new LinearLayout(this);buttons.setGravity(Gravity.CENTER_VERTICAL);
         buttons.setPadding(0,style.dp(8),0,0);
         TextView cancel=style.label("Cancel",16,LiveStyle.MUTED);
@@ -115,8 +135,66 @@ public final class DraftActivity extends Activity {
         window.setLayout(Math.min(style.dp(440),getResources().getDisplayMetrics().widthPixels-style.dp(20)),-2);
         if(state==null)to.requestFocus();
     }
+    @Override protected void onResume(){
+        super.onResume();
+        if(startVoice){startVoice=false;turnsLeft=5;listenForReview();}
+    }
+    @Override protected void onPause(){stopReview();super.onPause();}
+    private void stopReview(){
+        if(reviewVoice!=null)reviewVoice.cancel();
+        reviewVoice=null;
+        if(voiceHint!=null)voiceHint.setText("Microphone off · Review before opening");
+    }
+    private void listenForReview(){
+        if(turnsLeft--<=0 || isFinishing() || getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()){
+            stopReview();return;
+        }
+        reviewVoice=new Speech(this,new Speech.Listener(){
+            public void partial(String words){}
+            public void status(String s){
+                voiceHint.setText(choices!=null?choices.choices():reviewedAddress==null?"Listening · Say an email address":
+                    "Say “Open draft in” and the app name, “Open draft”, or a new address");
+            }
+            public void failed(String reason){stopReview();voiceHint.setText(reason);}
+            public void done(String words){
+                stopReview();
+                if(isFinishing() || getSystemService(android.app.KeyguardManager.class).isKeyguardLocked())return;
+                if(VisualPlanner.offlineCommand(words)){
+                    Hybrid.turnOff(DraftActivity.this,true);voiceHint.setText("Offline mode · Microphone off");return;
+                }
+                if(LiveRules.endTalk(words)){
+                    if(words.matches("(?i)cancel[.!]?"))finish();
+                    return;
+                }
+                // Never combine recipient dictation and handoff in one utterance.
+                String app=MailDraft.openDraftApp(words);
+                if(reviewedAddress!=null && reviewedAddress.equals(to.getText().toString())){
+                    if(app!=null || MailDraft.openReviewedDraft(words)){
+                        MailComposer.Editors editors=new MailComposer.Editors(DraftActivity.this);
+                        String pkg=app==null?editors.preferred:editors.named(app);
+                        if(pkg!=null){openDraft(pkg);return;}
+                        if(editors.labels.isEmpty()){voiceHint.setText("No email app available");return;}
+                        choices=editors;
+                        listenForReview();
+                        return;
+                    }
+                    if(choices!=null && MailDraft.spokenRecipient(words)==null){
+                        String pkg=choices.pick(words);
+                        if(pkg!=null && MailComposer.supports(DraftActivity.this,pkg)){openDraft(pkg);return;}
+                        listenForReview();
+                        return;
+                    }
+                }
+                choices=null;
+                reviewedAddress=MailDraft.spokenRecipient(words);
+                if(reviewedAddress!=null)to.setText(reviewedAddress);
+                listenForReview();
+            }
+        });
+        reviewVoice.start();
+    }
     private void pickEmail(){
-        revision++;
+        stopReview();revision++;
         try{
             startActivityForResult(new Intent(Intent.ACTION_PICK).setType(Email.CONTENT_TYPE),PICK_EMAIL);
         }catch(ActivityNotFoundException|SecurityException missing){
@@ -148,10 +226,12 @@ public final class DraftActivity extends Activity {
             });
         },"SelectedEmail").start();
     }
-    private void openDraft(){
+    private void openDraft(){openDraft(null);}
+    private void openDraft(String pkg){
+        stopReview();
         MailDraft completed=source.complete(to.getText().toString(),subject.getText().toString(),body.getText().toString());
         if(completed==null){to.requestFocus();to.setError("Enter one email address");return;}
-        if(MailComposer.open(this,completed))finish();
+        if(MailComposer.open(this,completed,pkg))finish();
         else Toast.makeText(this,"No email app available",Toast.LENGTH_LONG).show();
     }
 }

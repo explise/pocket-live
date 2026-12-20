@@ -58,7 +58,7 @@ final class BoardSpeech implements AutoCloseable {
         return Arrays.copyOfRange(buffer,Math.max(0,start-1600),Math.min(count,end+4000));
     }
     static boolean immediate(String s){
-        return s.isEmpty() || BoardNotes.stop(s) || Sketch.stopSharing(s) || Hybrid.sensitive(s)
+        return s.isEmpty() || VisualPlanner.offlineCommand(s) || BoardNotes.draftSelection(s)!=null || BoardNotes.stop(s) || Sketch.stopSharing(s) || Hybrid.sensitive(s)
             || Sketch.drawingMode(s) || s.matches("share (?:my )?narration|undo|undo that|scratch that|on do that|skip it|clear highlights")
             || SketchQuery.voiceCommand(s)!=0 || DiagramTour.command(s)!=DiagramTour.Command.NONE;
     }
@@ -69,7 +69,8 @@ final class BoardSpeech implements AutoCloseable {
         if(second.isEmpty() || second.equals(first) || second.length()>first.length()*2+8 ||
             second.length()*2+8<first.length() || second.matches(".*[\\p{Cc}\\p{Cf}].*"))return first;
         // A second decoder may veto sharing, but may never enable it, export, or invent an edit.
-        if(Sketch.stopSharing(second) || Hybrid.sensitive(second))return "go offline";
+        if(VisualPlanner.offlineCommand(second) || Sketch.stopSharing(second) || Hybrid.sensitive(second))return "go offline";
+        if(BoardNotes.draftSelection(second)!=null)return first;
         if(second.matches(".*\\b(?:share|export|save|deep ?seek|delete|remove|undo|done|finish|stop)\\b.*") ||
             Sketch.drawingMode(second) || BoardNotes.stop(second) || SketchQuery.voiceCommand(second)!=0 ||
             DiagramTour.command(second)!=DiagramTour.Command.NONE)return first;
