@@ -30,7 +30,7 @@ Return ONLY JSON with exactly this shape and at most ten distinct findings, wors
 "confidence":95,"problem":"trigger and observable impact","fix":"specific remedy"}]}
 Each changed line has a unique integer prefix, e.g. 12|+new line or 13|-old line.
 Copy that integer into change. Do not use file line numbers. Other lines are context. Allowed severities: critical, major, minor,
-suggestion. Each problem and fix must be 1-400 characters. If clean return {"findings":[]}."""
+suggestion. Keep each problem and fix under 200 characters. If clean return {"findings":[]}."""
 
 
 class Incomplete(Exception):
@@ -127,7 +127,7 @@ def prepare(files, expected):
 
 def unique_keys(pairs):
     if len(dict(pairs)) != len(pairs):
-        raise ValueError("duplicate key")
+        raise Incomplete("Duplicate JSON field in model response.")
     return dict(pairs)
 
 
@@ -137,27 +137,31 @@ def validate(reply, changes):
         if choice["finish_reason"] != "stop":
             raise Incomplete("Model did not finish. Split the change or retry the review.")
         text = choice["message"]["content"]
-        if not isinstance(text, str):
-            raise ValueError()
+        if not isinstance(text, str) or not text.strip():
+            raise Incomplete("Provider returned no text.")
         # Accept a single fenced JSON document, never trailing explanations.
         fenced = re.fullmatch(r"`{3}(?:json)?\s*(.*?)\s*`{3}", text.strip(), re.DOTALL)
         result = json.loads(fenced.group(1) if fenced else text, object_pairs_hook=unique_keys)
+        if not isinstance(result, dict) or "findings" not in result:
+            raise Incomplete("Missing findings object.")
         findings = result["findings"]
         if set(result) != {"findings"} or not isinstance(findings, list) or len(findings) > MAX_FINDINGS:
-            raise ValueError()
+            raise Incomplete("Unexpected findings envelope or more than ten findings.")
         for f in findings:
             if set(f) != {"change", "severity", "confidence", "problem", "fix"}:
-                raise ValueError()
+                raise Incomplete("Missing or unexpected finding fields.")
             number = f.pop("change")
             if type(number) is not int or number not in changes:
                 raise Incomplete("Model cited an unknown change ID. Re-run the review.")
             f["path"], f["side"], f["line"] = changes[number]
             if f["severity"] not in SEVERITY or type(f["confidence"]) is not int or not 0 <= f["confidence"] <= 100:
-                raise ValueError()
+                raise Incomplete("Invalid finding severity or confidence.")
             for field in ("problem", "fix"):
-                if not isinstance(f[field], str) or not f[field].strip() or len(f[field]) > 400:
-                    raise ValueError()
+                if not isinstance(f[field], str) or not f[field].strip() or len(f[field]) > 1200:
+                    raise Incomplete("Missing or oversized problem or fix.")
         return findings
+    except json.JSONDecodeError as exc:
+        raise Incomplete(f"Invalid JSON at character {exc.pos}. Re-run the review.") from None
     except (ValueError, IndexError, KeyError, TypeError):
         raise Incomplete("Model output failed JSON or schema validation. Re-run the review.") from None
 
@@ -167,7 +171,7 @@ def review(patches, changes):
     if not key:
         raise Incomplete("Missing OpenCode credential. Check repository Actions secrets.")
     payload = {"model": MODEL, "temperature": 0, "max_tokens": 8192,
-               "thinking": {"type": "disabled"},
+               "thinking": {"type": "disabled"}, "response_format": {"type": "json_object"},
                "messages": [{"role": "system", "content": PROMPT},
                             {"role": "user", "content": json.dumps(patches, ensure_ascii=False)}]}
     session = os.environ["GITHUB_REPOSITORY"] + "#pr-" + os.environ["PR_NUMBER"]

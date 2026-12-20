@@ -56,7 +56,7 @@ jobs:
           path="contents/.github/scripts/code_review.py?ref=$BASE_SHA"
           # PR 1 introduces the reviewer, so its base has no script yet.
           if [[ "$PR_NUMBER" == 1 ]]; then
-            path="git/blobs/2b796884e6514264d7a6f9e48736e043ad60ce3b"
+            path="git/blobs/50c631067d3b8843d1f4b950962708136a134057"
           fi
           gh api "repos/$GITHUB_REPOSITORY/$path" --jq .content | base64 --decode > reviewer.py
           test -s reviewer.py
