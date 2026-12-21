@@ -38,6 +38,31 @@ final class MemoryBook {
     static boolean profile(String k){
         return k.matches("name|nickname|home city|workplace|preference|likes|role|preferred .+|favorite .+|favourite .+|reply style|tools");
     }
+    // Only explicit, local memory queries may use the fallback. Require all terms.
+    private static Set<String> words(String text){
+        Set<String> terms=new HashSet<>();
+        for(String token:text.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+")){
+            if(token.isEmpty() || token.matches("the|a|an|my|for|of|about|please"))continue;
+            terms.add(token);
+        }
+        return terms;
+    }
+
+    static List<String> recall(String query,Map<String,String> data){
+        List<String> keys=new ArrayList<>();
+        if(query==null || data==null || PRIVATE.matcher(query).find())return keys;
+        Set<String> wanted=words(query);
+        if(wanted.isEmpty())return keys;
+        for(Map.Entry<String,String> entry:data.entrySet()){
+            String text=entry.getKey()+" "+entry.getValue();
+            if(PRIVATE.matcher(text).find() || !words(text).containsAll(wanted))continue;
+            keys.add(entry.getKey());
+        }
+        Collections.sort(keys,Comparator.comparingInt((String key)->words(key).containsAll(wanted)?0:1)
+            .thenComparing(Comparator.naturalOrder()));
+        return new ArrayList<>(keys.subList(0,Math.min(3,keys.size())));
+    }
+
     private static Request req(Kind kind,String key){return new Request(kind,key,"");}
     static Request parse(String input,Map<String,String> data){
         if(input==null)return null;
@@ -115,12 +140,10 @@ final class MemoryBook {
         }
         String value=data.get(k);
         if(value==null && r.kind==Kind.SHOW && k.length()>=2){
-            ArrayList<String> matches=new ArrayList<>();
-            for(Map.Entry<String,String> e:data.entrySet())
-                if((e.getKey()+" "+e.getValue()).toLowerCase(Locale.ROOT).contains(k))matches.add(e.getKey());
+            List<String> matches=recall(k,data);
             if(matches.size()>1){
                 StringBuilder options=new StringBuilder();
-                for(String match:matches.subList(0,Math.min(4,matches.size()))){
+                for(String match:matches){
                     if(options.length()>0)options.append(", ");
                     options.append(match);
                 }

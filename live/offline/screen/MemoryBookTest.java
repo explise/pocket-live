@@ -27,6 +27,17 @@ public final class MemoryBookTest {
         ask("Remember the red backpack");
         ask("Remember the red backpack.");
         assert ask("Recall note one").text.contains("red backpack");
+        Map<String,String> prefs=new LinkedHashMap<>();
+        for(int i=0;i<20;i++)prefs.put("preferred route "+i,"quiet park "+i);
+        for(int i=0;i<20;i++){
+            assert MemoryBook.recall("park quiet "+i,prefs).equals(Collections.singletonList("preferred route "+i));
+            assert MemoryBook.recall("busy park "+i,prefs).isEmpty();
+        }
+        assert MemoryBook.recall("quiet",prefs).size()==3;
+        prefs.remove("preferred route 2");
+        assert MemoryBook.recall("quiet park 2",prefs).isEmpty();
+        prefs.put("hidden","quiet secret");
+        assert MemoryBook.recall("hidden",prefs).isEmpty();
         assert ask("Recall backpack").text.contains("red backpack");
         ask("Remember that my launch date is Friday");
         ask("Remember that my launch city is Kochi");
