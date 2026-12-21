@@ -6,13 +6,13 @@ import org.vosk.Recognizer;
 
 /** This decoder never delivers dictation, actions or cloud requests. */
 final class PlaybackCommands implements AutoCloseable {
-    static final int NONE=0, MUTE=1, OFFLINE=2;
+    static final int NONE=PlaybackIntent.NONE, MUTE=PlaybackIntent.MUTE, OFFLINE=PlaybackIntent.OFFLINE;
     private static final String GRAMMAR="[\"stop speaking\",\"start speaking\",\"do not stop speaking\",\"don't stop speaking\",\"stop sharing\",\"stop sign\",\"[unk]\"]";
     private final Recognizer decoder;
     private final Model model;
     private Recognizer secondary;
     private boolean disabled;
-    private static final int NEGATED=-1;
+    private static final int NEGATED=PlaybackIntent.NEGATED;
     // Explicit contrary speech vetoes a speculative mute. A privacy command
     // from either stream always wins and is handled immediately.
     private static int decide(int a,int b){
@@ -42,9 +42,8 @@ final class PlaybackCommands implements AutoCloseable {
         boolean boundary=decoder.acceptWaveForm(data,n);
         String s=new JSONObject(boundary?decoder.getResult():decoder.getPartialResult())
             .optString(boundary?"text":"partial");
-        if(s.contains("stop sharing"))return OFFLINE;
-        if(s.contains("not stop speaking") || s.contains("don't stop speaking") || s.contains("stop sign") || s.contains("start speaking"))return NEGATED;
-        return s.contains("stop speaking")?MUTE:NONE;
+        int intent=PlaybackIntent.classify(boundary,s);
+        return intent==PlaybackIntent.END?NONE:intent;
     }
     @Override public void close(){try{decoder.close();}finally{if(secondary!=null)secondary.close();}}
 }

@@ -131,9 +131,10 @@ public class GoalActivity extends Activity {
                 boolean boundary=recognizer.acceptWaveForm(chunk,n);
                 String words=new JSONObject(boundary?recognizer.getResult():recognizer.getPartialResult())
                     .optString(boundary?"text":"partial","").trim();
-                if("stop sharing".equals(words) || "go offline".equals(words))command=PlaybackCommands.OFFLINE;
-                else if(!avoidMute && "stop speaking".equals(words))command=PlaybackCommands.MUTE;
-                else if("stop listening".equals(words) || boundary && "stop".equals(words))command=END_TALK;
+                int intent=PlaybackIntent.classify(boundary,words);
+                if(intent==PlaybackIntent.OFFLINE)command=PlaybackCommands.OFFLINE;
+                else if(!avoidMute && intent==PlaybackIntent.MUTE)command=PlaybackCommands.MUTE;
+                else if(intent==PlaybackIntent.END)command=END_TALK;
                 if(command!=PlaybackCommands.NONE)break;
             }
         }catch(Exception|LinkageError unavailable){
