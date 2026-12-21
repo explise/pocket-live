@@ -40,6 +40,7 @@ public final class PhotosActivity extends VoiceReview {
     @Override protected void onResume(){super.onResume();foreground=true;}
     @Override protected void onActivityResult(int id,int result,Intent data){
         super.onActivityResult(id,result,data);
+        if(id==38){finish();return;}
         if(id!=37 || result!=RESULT_OK || data==null || !active())return;
         ArrayList<String> picked=new ArrayList<>();
         ClipData clip=data.getClipData();
@@ -124,7 +125,8 @@ public final class PhotosActivity extends VoiceReview {
                 target.setClipData(clip);
                 if(send.size()==1)target.putExtra(Intent.EXTRA_STREAM,send.get(0));
                 else target.putParcelableArrayListExtra(Intent.EXTRA_STREAM,send);
-                try{startActivity(Intent.createChooser(target,"Share photos"));finish();}
+                // Picker access belongs to this activity until Android grants the recipient access.
+                try{startActivityForResult(Intent.createChooser(target,"Share photos"),38);}
                 catch(RuntimeException denied){checking=false;status.setText("Android couldn’t open the share sheet.");}
             });
         },"CheckPhotos").start();
