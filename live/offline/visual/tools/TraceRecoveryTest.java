@@ -28,6 +28,23 @@ public final class TraceRecoveryTest {
             anchor("n3", "Details", 2, "button"));
     }
 
+    private static void abandonedIsWindowBound() {
+        AgentTrace trace=new AgentTrace();
+        ScreenBinding parent=screen("parent",anchor("n1","Library",0,"button"),anchor("n2","Details",1,"button"));
+        AgentStep open=new AgentStep("tap","n1",""), back=new AgentStep("back","","");
+        check(trace.reserve(open,parent),"initial tap");
+        trace.executed(open,parent,true);
+        trace.observed(true);
+        ScreenBinding child=screen("child",anchor("n1","Albums",0,"button"));
+        check(trace.reserve(back,child),"return from branch");
+        trace.executed(back,child,true);
+        trace.observed(true);
+        ScreenBinding same=new ScreenBinding("t","go",1,parent.window,"refreshed",2,100,parent.anchors);
+        check(trace.triedTap(same,"n1") && !trace.reserve(open,same),"do not re-enter the abandoned branch");
+        ScreenBinding other=new ScreenBinding("t","go",1,"example / 2","other",3,100,parent.anchors);
+        check(!trace.triedTap(other,"n1") && trace.reserve(open,other),"distinct window with matching labels");
+    }
+
     private static void waitAndBudget() {
         AgentTrace trace = new AgentTrace();
         ScreenBinding list = screen("list", anchor("n1", "Open", 0, "button"));
@@ -170,6 +187,7 @@ public final class TraceRecoveryTest {
         waitAndBudget();
         failedDispatchRetry();
         duplicateLabels();
+        abandonedIsWindowBound();
         cosmeticLoopAndRecovery();
         backDepthAndOtherActions();
         System.out.println("Navigation recovery, duplicate labels, failed retry and cosmetic-loop bounds passed");

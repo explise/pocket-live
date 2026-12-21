@@ -56,11 +56,11 @@ final class AgentTrace {
         for(Branch b:abandoned){
             if(!b.label.equals(a.itemLabel) || Collections.frequency(b.siblings,b.label)!=1 ||
                     Collections.frequency(current,b.label)!=1)continue;
+            if(b.window==null || !b.window.equals(screen.window))continue;
             if(b.siblings.equals(current))return true;
             // A single added or removed sibling may be a transient control. Only
             // infer this on the original window with two other distinct landmarks.
-            if(b.window==null || !b.window.equals(screen.window) ||
-                    Math.abs(b.siblings.size()-current.size())!=1)continue;
+            if(Math.abs(b.siblings.size()-current.size())!=1)continue;
             List<String> smaller=b.siblings.size()<current.size()?b.siblings:current;
             List<String> larger=smaller==current?b.siblings:current;
             if(smaller.size()>=3 && new HashSet<>(larger).size()==larger.size()
