@@ -23,7 +23,7 @@ final class AgentTrace {
     private final Deque<Branch> path=new ArrayDeque<>();
     private final List<Branch> abandoned=new ArrayList<>();
     private boolean returning;
-    private Branch pendingBranch;
+    private Branch pendingBranch,pendingBack;
     private static List<String> menu(ScreenBinding screen){
         List<String> labels=new ArrayList<>();
         for(ScreenBinding.Anchor a:screen.anchors)
@@ -90,6 +90,7 @@ final class AgentTrace {
             Branch left=path.pop();
             explored.add(left.exact);
             abandoned.add(left);
+            pendingBack=left;
             returning=true;
         }
         pendingTap=step.tool.equals("tap");
@@ -103,13 +104,23 @@ final class AgentTrace {
         if(pending.isEmpty())return;
         if(changed){
             if(pendingTap)path.push(pendingBranch);
+            pendingBack=null;
             returning=false;
             failures=0;
             add(pending+" → screen changed");
             // A new observation gets a fresh local control cache. The global
             // tap repeat budget still bounds cosmetic-change loops.
             usedOnScreen.clear();
-        }else rejected(pending+" → unchanged");
+        }else{
+            if(pendingBack!=null){
+                path.push(pendingBack);
+                explored.remove(pendingBack.exact);
+                abandoned.remove(pendingBack);
+                pendingBack=null;
+                returning=false;
+            }
+            rejected(pending+" → unchanged");
+        }
         pending="";
     }
     private void release(AgentStep step,ScreenBinding screen){

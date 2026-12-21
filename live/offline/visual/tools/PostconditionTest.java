@@ -1,0 +1,38 @@
+package com.pocketharness.live;
+
+import java.util.Arrays;
+import java.util.Collections;
+
+public final class PostconditionTest {
+    private static ScreenBinding.Anchor a(String id,String label,boolean clickable){
+        return new ScreenBinding.Anchor(id,label,"text","",0,0,100,30,label,"TextView",0,0,100,30,clickable,"");
+    }
+    private static ScreenBinding s(String digest,ScreenBinding.Anchor... anchors){
+        return new ScreenBinding("t","go",1,"app / 1",digest,1,100,Arrays.asList(anchors));
+    }
+    public static void main(String[] args){
+        ScreenBinding before=s("a",a("n1","Aurora",true));
+        ScreenBinding after=s("b",a("n1","Aurora",false));
+        assert Postcondition.destination(before,after,"Aurora")==Postcondition.Verdict.VERIFIED;
+        assert Postcondition.destination(before,before,"Aurora")==Postcondition.Verdict.PENDING;
+        assert Postcondition.destination(before,s("c",a("n1","Other",false)),"Aurora")==Postcondition.Verdict.FAILED;
+        assert Postcondition.destination(before,s("d",a("n1","Aurora",false),a("n2","Aurora",true)),"Aurora")==Postcondition.Verdict.AMBIGUOUS;
+        assert Postcondition.destination(before,s("e",a("n1","Aurora",false),a("n2","Aurora",false)),"Aurora")==Postcondition.Verdict.AMBIGUOUS;
+        ScreenBinding already=s("p",a("n1","Aurora",false));
+        assert Postcondition.destination(already,s("q",a("n1","Aurora",false)),"Aurora")==Postcondition.Verdict.AMBIGUOUS;
+        ScreenBinding otherWindow=new ScreenBinding("t","go",1,"app / 2","x",1,100,
+            Collections.singletonList(a("n1","Aurora",false)));
+        assert Postcondition.destination(already,otherWindow,"Aurora")==Postcondition.Verdict.VERIFIED;
+        assert Postcondition.destination(null,after,"Aurora")==Postcondition.Verdict.FAILED;
+        AgentTrace trace=new AgentTrace();
+        AgentStep tap=new AgentStep("tap","n1",""),back=new AgentStep("back","","");
+        assert trace.reserve(tap,before);
+        trace.executed(tap,before,true);
+        trace.observed(true);
+        assert trace.reserve(back,after);
+        trace.executed(back,after,true);
+        trace.observed(false);
+        assert trace.canBack() && !trace.reserve(back,after);
+        System.out.println("Destination postcondition verification passed");
+    }
+}

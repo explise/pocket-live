@@ -24,6 +24,7 @@ final class AppAgent {
     private final String session=UUID.randomUUID().toString();
     private final GoCredential.Binding provider;
     private String pkg, previous="", destination="";
+    private ScreenBinding destinationBefore;
     private String outgoingWindow="";
     private int turns, waits;
     private String prompt,lastPicture="";
@@ -259,13 +260,18 @@ final class AppAgent {
         if(changed && !pendingTool.isEmpty())route.add(pendingTool);
         if(!pendingTool.isEmpty())history.attempt(pendingTool,changed?"changed":"unchanged",!changed,SystemClock.elapsedRealtime());
         pendingTool="";
-        if(changed && !destination.isEmpty()){
-            for(ScreenBinding.Anchor a:screen.anchors){
-                if(a.itemLabel.equalsIgnoreCase(destination) && !a.clickable){
-                    rememberRoute();
-                    timing.mark(TurnTiming.Phase.VERIFIED);
-                    finish(TurnTiming.Outcome.SUCCESS,"Opened "+destination+".");return;
-                }
+        if(!destination.isEmpty()){
+            String target=destination;
+            Postcondition.Verdict verdict=Postcondition.destination(destinationBefore,screen,target);
+            destination="";
+            destinationBefore=null;
+            if(verdict==Postcondition.Verdict.VERIFIED){
+                rememberRoute();
+                timing.mark(TurnTiming.Phase.VERIFIED);
+                finish(TurnTiming.Outcome.SUCCESS,"Opened "+target+".");return;
+            }
+            if(verdict==Postcondition.Verdict.AMBIGUOUS){
+                finish(TurnTiming.Outcome.UNVERIFIED,"I couldn’t verify which page opened.");return;
             }
         }
         trace.observed(changed);
@@ -460,8 +466,10 @@ final class AppAgent {
                                 dispatched=click(root,a,screen.window);
                                 // A matching page title completes navigation, but a draft still needs
                                 // a verified result ID and explicit review.
-                                if(dispatched && !goal.media && !goal.draftResult && goal.topic.equalsIgnoreCase(a.targetLabel))
+                                if(dispatched && !goal.media && !goal.draftResult && goal.topic.equalsIgnoreCase(a.targetLabel)){
                                     destination=a.targetLabel;
+                                    destinationBefore=screen;
+                                }
                                 break;
                         }
                     }finally{root.recycle();}
