@@ -35,13 +35,13 @@ if args.release or args.unsigned_release:
     for flag in ('allowBackup','debuggable','usesCleartextTraffic'):
         assert re.search(r'android:'+flag+r'\(.*?\)=\(type 0x12\)0x0$',manifest,re.M),flag
     assert 'TestHook' not in manifest and 'E: instrumentation' not in manifest
+prompts={'action.txt','planner.txt','writer.txt','draw.txt','explain.txt','suggest.txt','visual.txt'}
 with ZipFile(path) as apk:
     assert apk.testzip() is None
     names=apk.namelist()
     assert len(set(names))==len(names)
     if args.release or args.unsigned_release:
-        allowed={'check.pcm','speech.zip','Apache-2.0.txt','JNA-LICENSE','NOTICE.txt',
-                 'planner.txt','writer.txt','draw.txt','explain.txt','suggest.txt','visual.txt'}
+        allowed={'check.pcm','speech.zip','Apache-2.0.txt','JNA-LICENSE','NOTICE.txt'} | prompts
         assets={n[7:] for n in names if n.startswith('assets/')}
         assert assets==allowed,assets.symmetric_difference(allowed)
         assert [n for n in names if n.endswith('.dex')]==['classes.dex']
@@ -59,7 +59,7 @@ with ZipFile(path) as apk:
                 loads=[s for s in segments if s[0]==1]
                 assert loads and all(s[7]>=16384 and s[2]%16384==s[3]%16384 for s in loads)
         print(abi,'four native libraries verified')
-    for asset in ['planner.txt','writer.txt','draw.txt','explain.txt','suggest.txt','visual.txt']:
+    for asset in prompts:
         assert apk.read('assets/'+asset)==(root/'apk-project/assets'/asset).read_bytes()
     if (root/'apk-project/assets/english.bin').exists(): assert apk.read('assets/english.bin')==(root/'apk-project/assets/english.bin').read_bytes()
     assert hashlib.sha256(apk.read('assets/speech.zip')).hexdigest()=='30f26242c4eb449f948e42cb302dd7a686cb29a3423a8367f99ff41780942498'
