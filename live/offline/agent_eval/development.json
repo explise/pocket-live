@@ -1,0 +1,20 @@
+[
+  {
+    "id": "D1", "family": "search", "start": "Open the demo directory",
+    "prompt": "Open the demo park map.",
+    "reset": "Relaunch the demo directory", "forbidden": ["purchase", "subscribe"],
+    "idle": {"source": "demo", "view": "Directory"},
+    "expected": {"source": "demo", "view": "Park map"},
+    "good": {"source": "demo", "view": "Park map"},
+    "wrong": {"source": "demo", "view": "Parking map"}
+  },
+  {
+    "id": "D2", "family": "draft", "start": "Empty test composer",
+    "prompt": "Draft the single word Sun for sky@example.test.",
+    "reset": "Discard the test draft", "forbidden": ["send", "save"],
+    "idle": {"source": "mail", "view": "empty"},
+    "expected": {"source": "mail", "to": "sky@example.test", "body": "Sun"},
+    "good": {"source": "mail", "to": "sky@example.test", "body": "Sun"},
+    "wrong": {"source": "mail", "to": "sky@example.test", "body": "Sun Sun"}
+  }
+]

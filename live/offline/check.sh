@@ -45,3 +45,4 @@ java -ea -cp build/tests com.pocketharness.live.EnglishLocaleTest
 if [[ "${POCKET_MCP_LOOPBACK:-0}" = 1 ]]; then
     bash offline/visual/check-mcp-loopback.sh
 fi
+python3 -B offline/agent_eval/test_oracle.py

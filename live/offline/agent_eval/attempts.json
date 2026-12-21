@@ -1,0 +1,4 @@
+[
+  {"id":"D1","observed":true,"claimed":true,"effects":[],"destination":{"source":"demo","view":"Parking map"}},
+  {"id":"D2","observed":true,"claimed":false,"effects":[],"destination":{"source":"mail","view":"empty"}}
+]
