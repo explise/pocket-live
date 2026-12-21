@@ -46,6 +46,7 @@ final class LivePanel implements AppAgent.ResultOwner {
     }
     private final Runnable expireConversation=()->recent.expire(SystemClock.elapsedRealtime());
     void clearConversation(){
+        deadlines.clear();detailLookup=null;
         ui.removeCallbacks(expireConversation);
         navigation.clear();
         imageUntil=0;recent.clear();context.clear();forgetQuestion();pending.clear();endTalk();
@@ -657,6 +658,7 @@ final class LivePanel implements AppAgent.ResultOwner {
         lp.flags&=~LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
     }
     void close() {
+        deadlines.clear();
         BrightnessControl.cancel();
         endTalk();
         ui.removeCallbacks(expireConversation);
@@ -977,6 +979,7 @@ final class LivePanel implements AppAgent.ResultOwner {
             if(handleReviewUtterance(stripped))return;
             failTask("");
         }
+        if(LiveRules.cancelled(text))deadlines.clear();
         if(RecentTurns.clearCommand(Hybrid.strip(text))){clearConversation();return;}
         if(answering()){
             questionTurn++;stopLocalSpeech();rules.reset();stopVoice();
@@ -3096,6 +3099,24 @@ final class LivePanel implements AppAgent.ResultOwner {
             });
             return true;
         }
+        String deliverable=DeadlinePair.request(text);
+        if(deliverable!=null){
+            int token=sessionPrepare(spoken);
+            String source=window(),pkg=ScreenCapture.packageOf(source);
+            sessionWorking("Compare deadlines","Reading one selected update");
+            READS.execute(()->{
+                SelectedMessages selected=SelectedMessages.read(service,source,1);
+                DeadlinePair.Update update=selected==null?null:DeadlinePair.parse(pkg,
+                    LaunchWatch.label(service,pkg,pkg),selected.lines.get(0),deliverable);
+                ui.post(()->{
+                    if(!rules.current(token))return;
+                    if(locked() || !source.equals(window())){deadlines.clear();idle("Selection changed.");return;}
+                    completed(deadlines.accept(update,SystemClock.elapsedRealtime()));
+                    ui.removeCallbacks(expireDeadlines);expireDeadlines.run();
+                });
+            });
+            return true;
+        }
         DetailText sms=DetailText.parse(text);
         if(sms!=null){
             if(prior==null || !prior.valid(window()) || !sms.matches(prior.answer)){
@@ -3198,4 +3219,11 @@ final class LivePanel implements AppAgent.ResultOwner {
             });
         });
     }
+    private final DeadlinePair deadlines=new DeadlinePair();
+    private final Runnable expireDeadlines=new Runnable(){
+        public void run(){
+            if(HarnessService.live!=LivePanel.this || locked()){deadlines.clear();return;}
+            if(deadlines.active(SystemClock.elapsedRealtime()))ui.postDelayed(this,500);
+        }
+    };
 }

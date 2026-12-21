@@ -2,7 +2,7 @@
 set -eu
 cd "$(dirname "$0")/.."
 javac -d build/tests offline/mail/{AssistantRequestTest,MailTest,ContactTest}.java offline/screen/{MemoryEnvelopeTest,MemoryBookTest,RecallTest,TourTest,QueryTest,EditTest,SketchTest,NoteRequestTest,BarTest,DecisionTest,BoardTest,AnswerTest,PolicyTest,EventTest}.java LiveRulesTest.java offline/PhoneTest.java offline/ClockTest.java offline/AlarmQuestionTest.java offline/EnglishTest.java apk-project/src/com/pocketharness/{AssistantRequest,MemoryEnvelope,MemoryBook,RecallSlot,DiagramTour,SketchQuery,SketchEdit,Sketch,NoteRequest,BarClearance,Decision,BoardNotes,BoardLookup,Ordinal,ScreenAnswer,PermissionWait,ContactDraft,MailDraft,EventPlan,StepModel,ScreenGoal,FlowProgress,SwitchGoal,RowQuery,AudioEvidence,PhoneCommand,ClockCommand,AlarmQuestion,English,LiveRules,LiveContext}.java
-javac -cp build/tests -d build/tests offline/visual/tools/{TranslationTest,ArrivalTest,RoutePairTest,McpLookupTest,FileLabelTest,FreeSlotTest,RowScanTest,RowTotalTest,CalendarDraftTest,PhotoFieldTest,StatementAmountsTest,TimeConditionTest,DetailTextTest,VisibleValueTest,AppGoalTest,VisualCoreTest,ExecutionProofTest,VisualNarrationTest,TaskRunTest,TraceRecoveryTest,PictureChoiceTest,FollowUpTest,VoiceTurnTest}.java apk-project/src/com/pocketharness/{Translation,Arrival,RoutePair,McpLookup,FileLabel,FreeSlot,RowScan,RowTotal,CalendarDraft,PhotoField,StatementAmounts,TimeCondition,DetailText,VisibleValue,NavigationMemory,RecentTurns,ImageRequest,Clarifications,AgentTrace,AgentStep,SpokenPair,GoalPlan,ActionMenu,AppGoal,ExecutionProof,LaunchState,VisualNarration,VisualJson,ScreenFrame,ScreenBinding,VisualPlan,VisualPlanner,ToolCatalog,ToolResult,TaskRun,VoiceTurn}.java
+javac -cp build/tests -d build/tests offline/visual/tools/{TranslationTest,DeadlinePairTest,ArrivalTest,RoutePairTest,McpLookupTest,FileLabelTest,FreeSlotTest,RowScanTest,RowTotalTest,CalendarDraftTest,PhotoFieldTest,StatementAmountsTest,TimeConditionTest,DetailTextTest,VisibleValueTest,AppGoalTest,VisualCoreTest,ExecutionProofTest,VisualNarrationTest,TaskRunTest,TraceRecoveryTest,PictureChoiceTest,FollowUpTest,VoiceTurnTest}.java apk-project/src/com/pocketharness/{Translation,DeadlinePair,Arrival,RoutePair,McpLookup,FileLabel,FreeSlot,RowScan,RowTotal,CalendarDraft,PhotoField,StatementAmounts,TimeCondition,DetailText,VisibleValue,NavigationMemory,RecentTurns,ImageRequest,Clarifications,AgentTrace,AgentStep,SpokenPair,GoalPlan,ActionMenu,AppGoal,ExecutionProof,LaunchState,VisualNarration,VisualJson,ScreenFrame,ScreenBinding,VisualPlan,VisualPlanner,ToolCatalog,ToolResult,TaskRun,VoiceTurn}.java
 java -ea -cp build/tests com.pocketharness.live.VisibleValueTest
 java -ea -cp build/tests com.pocketharness.live.DetailTextTest
 java -ea -cp build/tests com.pocketharness.live.TimeConditionTest
@@ -16,6 +16,7 @@ java -ea -cp build/tests com.pocketharness.live.FileLabelTest
 java -ea -cp build/tests com.pocketharness.live.McpLookupTest
 java -ea -cp build/tests com.pocketharness.live.RoutePairTest
 java -ea -cp build/tests com.pocketharness.live.ArrivalTest
+java -ea -cp build/tests com.pocketharness.live.DeadlinePairTest
 java -ea -cp build/tests com.pocketharness.live.AlarmQuestionTest
 java -ea -cp build/tests com.pocketharness.live.TaskRunTest
 java -ea -cp build/tests com.pocketharness.live.TraceRecoveryTest

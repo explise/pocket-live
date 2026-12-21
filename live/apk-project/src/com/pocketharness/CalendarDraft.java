@@ -96,6 +96,10 @@ final class CalendarDraft {
         final int y,m,d;final String problem;
         Day(int y,int m,int d,String problem){this.y=y;this.m=m;this.d=d;this.problem=problem;}
     }
+    static String normalizedDay(String text){
+        Day d=day(text);
+        return d.problem==null?String.format(Locale.US,"%04d-%02d-%02d",d.y,d.m,d.d):null;
+    }
     private static Day day(String raw){
         String s=clean(raw);Matcher m=ISO_DAY.matcher(s);
         if(m.matches())return valid(Integer.parseInt(m.group(1)),Integer.parseInt(m.group(2)),Integer.parseInt(m.group(3)));
