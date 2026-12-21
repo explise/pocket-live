@@ -39,3 +39,21 @@ Try **Look up library hours with my connected service**. Review the public text 
 This client uses Streamable HTTP, protocol 2025-06-18, and the first tools page. It accepts one required string argument named `query`, at most 512 characters, and one text response up to 2,000 characters. The server must declare `readOnlyHint` and support unauthenticated requests. If the tool schema changes, reconnect and review it again.
 
 For development, `POCKET_MCP_LOOPBACK=1 bash offline/check.sh` from this directory adds an HTTPS replay bound to the loopback interface. It uses an ephemeral test certificate.
+
+## Compare two routes and review an arrival text
+
+Ask **Compare routes by bus**. Enter a starting place, two distinct destinations and one departure time. The review shows which service receives these details. Use public places. The form does not request GPS. Choose a route to keep just the arrival estimate for up to two minutes. Choose **Review arrival text** or say **Let Pat know when I’ll arrive** in the bar. Check the number, date and time before continuing. If the estimate expires, compare again.
+
+This requires a compatible connected service. The reviewed `query` is a JSON string containing `origin`, `destinations` (two names), `mode` (bus, walk, drive, train, bike or transit) and `departure`. Return one JSON text result with exactly `origin`, `observed` and `routes`. Each of the two routes has exactly `destination`, `mode`, `departure` and a positive integer `minutes`. Both timestamps use Unix milliseconds. Echo the exact place names, mode and departure. Return no comparison for ambiguous places. A response older than two minutes is rejected.
+
+## Work from selected messages
+
+Use the floating bar while the source app shows the selection. Apps must expose the selected text to Android accessibility.
+
+- Select a single update like **Release due 2027-03-08**. Say **Remember deadline for Release**. Within two minutes, select the corresponding update in another app and say **Compare deadlines**. Check the two excerpts and dates before deciding which to use.
+- Select up to five messages in one thread and ask **Make a checklist from the action items in these messages**. The review recognizes explicit lines like **TODO: Add screenshots** or **Sam will review by Friday**. Check each source and edit the text. Try **Change item one to Sam will review by Monday** or **Remove item two** with **Edit by voice**. Saving creates a fresh local checklist.
+
+## Organize files and share pictures
+
+- Ask **Rename files**. Choose a folder of up to 200 entries, enter a prefix and select up to ten writable files. Preview by modification date or selection order. Check every name before approving. The provider renames one file at a time. Stopping leaves completed changes in place. If a result is uncertain, check the folder before starting again.
+- Ask **Share photos** and choose two to five images. Numbers reflect the order returned by the picker. Say **Remove photo two** with **Edit by voice**, or type the edit. The original numbers stay in place. Check the remaining count and pictures, then open the system share sheet. Choose the destination there. Only the remaining pictures are included. Pocket Live cannot confirm delivery.
