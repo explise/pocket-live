@@ -441,6 +441,12 @@ final class AppAgent {
         android.util.DisplayMetrics metrics=service.getResources().getDisplayMetrics();
         if(!rect.intersect(0,0,metrics.widthPixels,metrics.heightPixels) ||
             !rect.equals(new Rect(a.tx1,a.ty1,a.tx2,a.ty2)))return false;
+        if(!a.resource.isEmpty()){
+            return provider!=null && Hybrid.imagesAllowed(service) && n.getChildCount()==0
+                && android.text.TextUtils.isEmpty(n.getText()) && android.text.TextUtils.isEmpty(n.getContentDescription())
+                && a.resource.equals(n.getViewIdResourceName())
+                && a.targetLabel.equals(ScreenBinding.navigationLabel(pkg,a.resource));
+        }
         CharSequence value=n.getText();
         if(value==null || value.length()==0)value=n.getContentDescription();
         if(value==null || !ScreenCapture.targetLabel(value).equals(a.targetLabel))return false;

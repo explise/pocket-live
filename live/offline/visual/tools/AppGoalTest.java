@@ -232,6 +232,9 @@ public final class AppGoalTest {
         pictures();
         modelLoop();
         clarification();
+        assert ScreenBinding.navigationLabel("a.b","a.b:id/action_search").equals("Search");
+        for(String id:new String[]{"x:id/action_search","a.b:id/search_send","a.b:id/confirm","a.b:id/search_123",null})
+            assert ScreenBinding.navigationLabel("a.b",id).isEmpty();
         compoundDraftGoal();
         draftEvidence();
         String emojiTitle="🌊"+String.join("",Collections.nCopies(99,"a"));

@@ -234,7 +234,12 @@ final class ScreenCapture {
         final int id;
         final String label, role;
         final Rect bounds;
+        final String resource;
         ClickTarget(int id, String label, String role, Rect bounds) {
+            this(id,label,role,bounds,"");
+        }
+        ClickTarget(int id, String label, String role, Rect bounds, String resource) {
+            this.resource=resource;
             this.id = id; this.label = label; this.role = role; this.bounds = bounds;
         }
     }
@@ -268,6 +273,7 @@ final class ScreenCapture {
         boolean picturesOnly;
         final List<Group> pictures = new ArrayList<>();
         final List<Group> icons = new ArrayList<>();
+        final Map<String,Integer> resourceCounts = new LinkedHashMap<>();
         Rect viewport;
         String unsafe;
         private int collections = 1, clicks = 1;
@@ -346,6 +352,9 @@ final class ScreenCapture {
                 if (IDENTIFIER.matcher(own).find()) own = "";
             }
 
+            String resource=n.getViewIdResourceName();
+            String nav=images?ScreenBinding.navigationLabel(pkg,resource):"";
+            if(!nav.isEmpty())resourceCounts.put(resource,resourceCounts.containsKey(resource)?resourceCounts.get(resource)+1:1);
             String cls = String.valueOf(n.getClassName());
             ClickTarget click = inherited;
             if (n.isClickable() && n.isEnabled() && bounds != null) {
@@ -372,7 +381,13 @@ final class ScreenCapture {
             if (images && count == 0 && bounds != null && own.isEmpty()
                     && (n.isClickable() || cls.contains("Image") || cls.contains("Icon"))
                     && bounds.width() < width * .8 && bounds.height() < height * .8)
-                icons.add(new Group("Unlabeled icon", "icon", bounds, false, null));
+            {
+                boolean known=!nav.isEmpty() && n.isClickable() && n.isEnabled() && !n.isCheckable()
+                    && android.text.TextUtils.isEmpty(n.getText()) && android.text.TextUtils.isEmpty(n.getContentDescription())
+                    && (cls.equals("android.widget.ImageButton") || cls.equals("android.widget.ImageView"));
+                if(known)icons.add(new Group(nav,"button",bounds,false,new ClickTarget(clicks++,nav,cls,bounds,resource)));
+                else icons.add(new Group("Unlabeled icon","icon",bounds,false,null));
+            }
             for (int i = 0; i < count && unsafe == null && visited <= 500; i++) {
                 AccessibilityNodeInfo child = n.getChild(i);
                 if (child == null) { imageBlocked = true; continue; }
@@ -454,7 +469,11 @@ final class ScreenCapture {
             }
             boolean imageSafe = images && !imageBlocked && !loginSeen && !passwordSeen;
             if (imageSafe) {
-                groups.addAll(icons);
+                for(Group icon:icons){
+                    if(icon.click!=null && resourceCounts.get(icon.click.resource)!=1)
+                        groups.add(new Group("Unlabeled icon","icon",icon.rect,false,null));
+                    else groups.add(icon);
+                }
                 // A canvas may have no accessible children. These regions are for drawing only.
                 if (groups.isEmpty() && viewport != null && viewport.width() >= 120 && viewport.height() >= 160) {
                     for (int y = 0; y < 4; y++) for (int x = 0; x < 3; x++) {
@@ -486,7 +505,7 @@ final class ScreenCapture {
                 Rect target = click != null ? click.bounds : r;
                 anchors.add(new ScreenBinding.Anchor(id, group.label, group.role, groupName,
                     r.left, r.top, r.right, r.bottom, targetLabel, targetRole,
-                    target.left, target.top, target.right, target.bottom, click != null, click == null ? "" : click.label));
+                    target.left, target.top, target.right, target.bottom, click != null, click == null ? "" : click.label, click == null ? "" : click.resource));
                 chars += length;
             }
             if (items.isEmpty()) return fail("empty_screen");
