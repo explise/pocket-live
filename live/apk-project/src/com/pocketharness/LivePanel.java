@@ -3022,6 +3022,30 @@ final class LivePanel implements AppAgent.ResultOwner {
         DetailLookup prior=detailLookup;
         detailLookup=null;
         if(locked())return false;
+        if(text.matches("(?i)^if .*\\b(?:text|message|sms)\\b.*")){
+            TimeCondition condition=TimeCondition.parse(text);
+            if(condition==null || condition.limit<0){
+                idle("Specify one time today with AM or PM, before or after, and the draft wording.");return true;
+            }
+            String source=window();
+            int token=sessionPrepare(spoken);
+            sessionWorking("Check the time","Reading today’s result");
+            READS.execute(()->{
+                RowReader rows=RowReader.read(service,source);
+                VisibleValue value=rows==null?null:VisibleValue.find(condition.query,rows.rows);
+                ui.post(()->{
+                    if(!rules.current(token))return;
+                    if(!source.equals(window()) || locked()){idle("Source changed. No draft.");return;}
+                    switch(condition.evaluate(value)){
+                        case MATCH:reviewValue(new DetailLookup(source,condition.query,value),
+                            condition.recipient,condition.body,spoken);break;
+                        case NO:completed(value.answer()+". That doesn’t meet your condition. No draft.");break;
+                        default:completed("Which time today? Show a single local time with AM or PM.");
+                    }
+                });
+            });
+            return true;
+        }
         DetailText sms=DetailText.parse(text);
         if(sms!=null){
             if(prior==null || !prior.valid(window()) || !sms.matches(prior.answer)){
