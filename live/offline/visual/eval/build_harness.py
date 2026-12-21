@@ -72,6 +72,22 @@ needle = "new VisualGateway.HttpTransport(service,snapshot.frame,snapshot.bindin
 assert agent.read_text().count(needle) == 1
 agent.write_text(agent.read_text().replace("TurnTiming.Mode.LIVE", "TurnTiming.Mode.SCRIPTED").replace(needle, "new HarnessTransport()").replace(
     'finish("This screen can’t be used for this task.");', 'finish("Fixture capture: "+snapshot.failure);'))
+# Log fixed reasons only in the disposable video harness, never in production.
+if "--video-fixture" in sys.argv:
+    text = agent.read_text()
+    for marker, reason in (
+        ('if(step==null){retry(expected,', 'invalid_action'),
+        ('trace.rejected("Screen changed before execution.', 'stale'),
+        ('catch(VisualGateway.SourceChanged changed){', 'source_changed'),
+        ('catch(VisualJson.Error malformed){', 'parse'),
+        ('if(!trace.reserve(step,screen)){', 'repeat'),
+    ):
+        if text.count(marker) != 1:
+            raise ValueError("Missing QA rejection site " + reason)
+        log = 'android.util.Log.i("FixtureReject","' + reason + '");'
+        offset = text.index(marker) + marker.find('{') + 1
+        text = text[:offset] + log + text[offset:]
+    agent.write_text(text)
 for name in (("AppGoal.java", "YouTubePlayback.java") if "--video-fixture" in sys.argv else ()):
     java = out / "src/com/pocketharness" / name
     java.write_text(java.read_text().replace("com.google.android.youtube", "com.pocketfixture.video"))

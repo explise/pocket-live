@@ -37,6 +37,8 @@ def catalog_input(raw, goal):
     task = clean(raw, goal)
     # Reconstruct navigation history exclusively from the synthetic catalog.
     for index, entry in enumerate(raw["history"]):
+        if isinstance(entry, dict):
+            continue
         match = re.fullmatch(r"tap (.+) +→ (screen changed|unchanged)", entry)
         if match and match[1] in LABELS:
             task["history"][index] = "tap " + match[1] + " → " + match[2]
@@ -152,6 +154,10 @@ def main():
                 start = time.monotonic()
                 stats['verified'] = trial(i,path,args.live,stats,key)
                 stats['seconds'] = round(time.monotonic()-start,3)
+                logs = adb('shell','logcat -d -v raw -s FixtureVideo:I FixtureReject:I').splitlines()
+                stats['destination_seen'] = 'Destination '+path[-1] in logs
+                stats['rejections'] = {k:logs.count(k) for k in
+                    ('invalid_action','stale','source_changed','parse','repeat') if k in logs}
                 print(json.dumps(stats),file=out,flush=True)
                 print(i+1,stats['verified'],path[-1],stats['seconds'],flush=True)
                 if not stats['verified']:

@@ -51,6 +51,15 @@ def clean(task, goal):
             raise ValueError('Unexpected tool')
         result['tools'].append(tool)
     for entry in task['history']:
+        if isinstance(entry, dict):
+            # Reconstruct only synthetic action outcomes. Never forward answers or arbitrary fields.
+            if (entry.get('kind') not in ('OUTCOME','FAILED') or entry.get('source')!='OBSERVATION'
+                    or not re.fullmatch(r'attempt[0-9]{1,3}', entry.get('key',''))
+                    or type(entry.get('expires')) is not int or not 0 <= entry['expires'] < 2**63
+                    or entry.get('value') not in {t+' '+v for t in TOOLS for v in ('changed','unchanged','failed')}):
+                raise ValueError('Unexpected fixture history')
+            result['history'].append({k:entry[k] for k in ('kind','key','value','source','expires')})
+            continue
         if re.fullmatch(r'(tap (Wrong path|Library|History|Sky atlas|Ocean waves 8 minutes 200 views)|back|search Search Aurora|search_app +popular videos|wait) +→ (screen changed|unchanged)', entry):
             result['history'].append(entry)
         else:

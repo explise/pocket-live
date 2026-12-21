@@ -31,6 +31,16 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(10, provider.call_count)
         self.assertEqual("decision limit", stats["failure"])
 
+    def test_structured_history(self):
+        row = dict(kind='OUTCOME',key='attempt1',value='tap changed',source='OBSERVATION',expires=1000)
+        task = dict(app='Fixture Video', request='goal', tools=['tap'], items=[], history=[dict(row, extra='omit')])
+        self.assertEqual([row], catalog_input(task,'goal')['history'])
+        for invalid in [dict(source='USER'),dict(kind='ANSWER'),dict(key='private'),
+                        dict(value='tap private'),dict(expires=True)]:
+            task['history'] = [dict(row,**invalid)]
+            with self.assertRaises(ValueError):
+                catalog_input(task,'goal')
+
     def test_only_catalog_data(self):
         raw = dict(app="Fixture Video", request="goal", items=[], tools=["tap"],
                    history=["tap Kitchen → screen changed", "other user data"],
