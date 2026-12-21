@@ -9,7 +9,7 @@ import shlex
 import time
 import uuid
 
-from live_model import BASE, LABELS, ROOT, adb, clean, hook, session
+from live_model import BASE, LABELS, ROOT, TOOLS, adb, clean, hook, session
 
 CASES = []
 LABELS.add('Directory')
@@ -53,14 +53,16 @@ def catalog_input(raw, goal):
     return task
 
 
-def request(task, sid, stats):
+def request(task, sid, stats, key):
     stats['requests'] += 1
+    started = time.monotonic()
     response = session.post('https://opencode.ai/inference/go/v1/chat/completions',
-        headers={'Authorization': 'Bearer '+os.environ['OPENCODE_API_KEY'], 'x-opencode-session': sid},
+        headers={'Authorization': 'Bearer '+key, 'x-opencode-session': sid},
         json={'model':'deepseek-v4.1-flash-fast', 'thinking':{'type':'disabled'}, 'max_tokens':128,
               'messages':[{'role':'system','content':(ROOT/'apk-project/assets/action.txt').read_text()},
                           {'role':'user','content':json.dumps(task,ensure_ascii=False)}]},
         timeout=14, allow_redirects=False)
+    stats['provider_ms'].append(round((time.monotonic() - started) * 1000))
     if response.status_code != 200:
         raise SystemExit('Stopped on provider HTTP '+str(response.status_code))
     body = response.json()
@@ -72,7 +74,7 @@ def request(task, sid, stats):
     return body['choices'][0]['message']['content']
 
 
-def trial(index, path, live, stats):
+def trial(index, path, live, stats, key):
     name = path[-1]
     goal = 'Open Fixture Video and find '+name
     adb('shell','am force-stop com.pocketfixture.video')
@@ -89,13 +91,23 @@ def trial(index, path, live, stats):
             nonce = event.get('nonce')
             if not nonce or nonce in seen or event.get('request') != goal:
                 continue
-            if not re.fullmatch('[a-f0-9-]{36}',nonce) or len(seen)>=10:
+            if len(seen) >= 10:
+                stats["failure"] = "decision limit"
+                return False
+            if not re.fullmatch('[a-f0-9-]{36}',nonce):
                 raise ValueError('invalid request')
             seen.add(nonce)
             task = catalog_input(event['input'],goal)
             stats['steps'] += 1
             if live:
-                reply = request(task,sid,stats)
+                reply = request(task,sid,stats,key)
+                try:
+                    choice = json.loads(reply)
+                    tool = choice.get("tool")
+                    target = next((row['label'] for row in task["items"] if row["id"] == choice.get("id")), "")
+                    stats["actions"].append((tool + " " + target).strip() if tool in TOOLS else "unknown")
+                except (AttributeError, ValueError, TypeError):
+                    stats["actions"].append("malformed")
             else:
                 reply = json.dumps(decision(task,path))
             dest = BASE+'decision-'+nonce
@@ -119,22 +131,26 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument('--live',action='store_true')
     ap.add_argument('--limit',type=int,choices=range(1,51),default=50)
+    ap.add_argument('--start', type=int, choices=range(1,51), default=1,
+                    help='First task number, preserving the original seed and earlier report')
     args = ap.parse_args()
+    key = os.environ.pop('OPENCODE_API_KEY', '')
     if adb('emu','avd','name').splitlines()[0]!='PocketLiveQA':
         raise SystemExit('Disposable emulator required')
     if 'new HarnessTransport()' not in (ROOT/'build/visual-harness-src/src/com/pocketharness/AppAgent.java').read_text():
         raise SystemExit('Need the scripted test harness')
-    if args.live and not os.environ.get('OPENCODE_API_KEY'):
+    if args.live and not key:
         raise SystemExit('Missing OpenCode Go key')
     mode = 'live' if args.live else 'oracle'
-    report = ROOT/'build'/('catalog-'+mode+'.jsonl')
+    suffix = '' if args.start == 1 else '-from-' + str(args.start)
+    report = ROOT/'build'/('catalog-'+mode+suffix+'.jsonl')
     adb('shell','touch '+BASE+'fixture-model')
     try:
         with report.open('w') as out:
-            for i,path in enumerate(CASES[:args.limit]):
-                stats = dict(mode=mode, target=path[-1], requests=0, tokens=0, steps=0)
+            for i,path in enumerate(CASES[args.start-1:args.start-1+args.limit], start=args.start-1):
+                stats = dict(mode=mode, target=path[-1], requests=0, tokens=0, steps=0, provider_ms=[], actions=[])
                 start = time.monotonic()
-                stats['verified'] = trial(i,path,args.live,stats)
+                stats['verified'] = trial(i,path,args.live,stats,key)
                 stats['seconds'] = round(time.monotonic()-start,3)
                 print(json.dumps(stats),file=out,flush=True)
                 print(i+1,stats['verified'],path[-1],stats['seconds'],flush=True)

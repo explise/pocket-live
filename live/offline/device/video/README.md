@@ -24,7 +24,7 @@ python3 -B offline/device/video/catalog_bench.py
 
 The directory contains 50 synthetic titles across five categories and ten shelves. Each run starts at the directory, with shuffled buttons. The scripted planner knows the route. A pass requires the expected panel text, the fixture in the foreground, and a matching final destination event from the fixture. The JSON lines in `build/catalog-oracle.jsonl` measure execution including emulator and test overhead. Preserve results before rebuilding.
 
-With approval to spend OpenCode Go allowance, add `--live` to use Flash Fast for decisions. The host sends only reconstructed synthetic text and the action prompt. The live planner receives the goal and current screen without the answer path. HTTP errors stop the run. Use `--limit 1` for a smoke test. Results go to `build/catalog-live.jsonl`. Neither mode covers third-party apps, speech recognition or the Android network transport.
+With approval to spend OpenCode Go allowance, add `--live` to use Flash Fast for decisions. The host sends only reconstructed synthetic text and the action prompt. The live planner receives the goal and current screen without the answer path. Each case stops after ten model calls. HTTP errors stop the run. Resume at the first unattempted case with `--start N` to preserve the order, shuffle seeds and earlier results. Resumed reports include `-from-N` in their name. Provider timings measure the whole response in milliseconds. Use `--limit 1` for a smoke test. Results go to `build/catalog-live.jsonl`. Neither mode covers third-party apps, speech recognition or the Android network transport.
 
 ## Optional live test
 

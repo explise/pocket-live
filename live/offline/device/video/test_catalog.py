@@ -1,5 +1,8 @@
 """Local-only contracts for the optional provider benchmark."""
+import json
 import unittest
+from unittest.mock import patch
+import catalog_bench as bench
 from catalog_bench import CASES, catalog_input, decision
 
 
@@ -14,6 +17,19 @@ class CatalogTest(unittest.TestCase):
                 self.assertEqual("n2", reply["id"])
             task = dict(items=[dict(id="n1", label=path[-1], role="text")])
             self.assertEqual(dict(tool="finish", id="n1"), decision(task, path))
+
+    def test_call_limit_stops_one_trial(self):
+        path = CASES[0]
+        goal = 'Open Fixture Video and find ' + path[-1]
+        task = dict(request=goal, app="Fixture Video", tools=["wait"], history=[], items=[])
+        events = "\n".join(json.dumps(dict(nonce="%036d" % n, request=goal, input=task))
+                           for n in range(11))
+        stats = dict(steps=0, actions=[])
+        with patch.object(bench, "adb", return_value=events), patch.object(bench, "hook"), \
+                patch.object(bench, "request", return_value='{"tool":"wait"}') as provider:
+            self.assertFalse(bench.trial(0, path, True, stats, "synthetic"))
+        self.assertEqual(10, provider.call_count)
+        self.assertEqual("decision limit", stats["failure"])
 
     def test_only_catalog_data(self):
         raw = dict(app="Fixture Video", request="goal", items=[], tools=["tap"],
