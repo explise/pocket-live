@@ -27,6 +27,16 @@ public final class AppGoalTest {
         AgentStep step=AgentStep.parse(tap,goal,home,false);
         assert step!=null;
         ActionMenu first=new ActionMenu(goal,home,trace);
+        String planned=tap.substring(0,tap.length()-1)+",\"plan\":{\"stages\":[\"browse\",\"verify\"],\"progress\":1}}";
+        GoalPlan.Reply r=GoalPlan.parse(planned,goal,home,trace,first);
+        assert r.action.id.equals("n1") && r.plan.caption().equals("2 of 2 · Checking the result");
+        assert GoalPlan.parse(tap,goal,home,trace,first).plan==null;
+        assert GoalPlan.parse(planned.replace("n1","n2"),goal,home,trace,first).action==null;
+        for(String bad:new String[]{planned.replace("browse","send"),planned.replace(":1}",":2}"),
+                planned.replace(":1}",":-1}"),planned.replace(":1}",":0.5}"),planned.replace(":1}",":1,\"extra\":1}")}){
+            try{GoalPlan.parse(bad,goal,home,trace,first);throw new AssertionError(bad);}
+            catch(VisualJson.Error expected){}
+        }
         assert first.permits(step) && !first.tools.contains("finish");
         assert !first.permits(new AgentStep("tap","n2",""));
         assert !first.permits(new AgentStep("back","",""));

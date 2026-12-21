@@ -1,0 +1,63 @@
+package com.pocketharness.live;
+
+import java.math.BigDecimal;
+import java.util.*;
+
+/** Planning metadata can suggest a sequence, never permissions or completion. */
+final class GoalPlan {
+    private static final Map<String,String> LABELS=new LinkedHashMap<>();
+    static {
+        LABELS.put("browse","Browsing");
+        LABELS.put("search","Searching");
+        LABELS.put("compare","Comparing results");
+        LABELS.put("select","Choosing a result");
+        LABELS.put("verify","Checking the result");
+        LABELS.put("recover","Trying another way");
+    }
+    final List<String> stages;
+    final int progress;
+
+    private GoalPlan(List<String> stages,int progress){
+        this.stages=Collections.unmodifiableList(stages);
+        this.progress=progress;
+    }
+
+    String caption(){
+        return (progress+1)+" of "+stages.size()+" · "+LABELS.get(stages.get(progress));
+    }
+
+    static final class Reply {
+        final GoalPlan plan;
+        final AgentStep action;
+        Reply(GoalPlan plan,AgentStep action){this.plan=plan;this.action=action;}
+    }
+
+    static Reply parse(String reply,AppGoal goal,ScreenBinding screen,AgentTrace trace,ActionMenu menu)
+            throws VisualJson.Error {
+        Object raw=VisualJson.parse(reply,1024,4);
+        if(!(raw instanceof Map))throw new VisualJson.Error("shape");
+        Map<?,?> root=(Map<?,?>)raw;
+        GoalPlan plan=root.containsKey("plan")?parsePlan(root.remove("plan")):null;
+        AgentStep step=AgentStep.parseTool(root,goal,screen,trace.canBack());
+        if(!menu.permits(step))return new Reply(null,null);
+        return new Reply(plan,step);
+    }
+
+    private static GoalPlan parsePlan(Object raw) throws VisualJson.Error {
+        if(!(raw instanceof Map))throw new VisualJson.Error("plan");
+        Map<?,?> m=(Map<?,?>)raw;
+        if(m.size()!=2 || !(m.get("stages") instanceof List) || !(m.get("progress") instanceof BigDecimal))
+            throw new VisualJson.Error("plan keys");
+        List<?> list=(List<?>)m.get("stages");
+        if(list.isEmpty() || list.size()>5)throw new VisualJson.Error("stage count");
+        List<String> stages=new ArrayList<>();
+        for(Object value:list){
+            if(!LABELS.containsKey(value))throw new VisualJson.Error("stage");
+            stages.add((String)value);
+        }
+        BigDecimal index=(BigDecimal)m.get("progress");
+        if(index.scale()!=0 || index.signum()<0 || index.compareTo(BigDecimal.valueOf(list.size()))>=0)
+            throw new VisualJson.Error("stage index");
+        return new GoalPlan(stages,index.intValue());
+    }
+}

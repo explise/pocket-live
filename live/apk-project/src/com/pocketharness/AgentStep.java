@@ -43,7 +43,10 @@ final class AgentStep {
     }
 
     static AgentStep parse(String reply,AppGoal goal,ScreenBinding screen,boolean canBack) throws VisualJson.Error {
-        Object raw=VisualJson.parse(reply,768,3);
+        return parseTool(VisualJson.parse(reply,768,3),goal,screen,canBack);
+    }
+
+    static AgentStep parseTool(Object raw,AppGoal goal,ScreenBinding screen,boolean canBack) {
         if(!(raw instanceof Map))return null;
         Map<?,?> m=(Map<?,?>)raw;
         String tool=field(m,"tool"),id=field(m,"id"),text=field(m,"text");

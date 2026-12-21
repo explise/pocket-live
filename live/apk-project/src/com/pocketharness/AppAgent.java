@@ -28,6 +28,7 @@ final class AppAgent {
     private String prompt,lastPicture="";
     private final List<String> route=new ArrayList<>();
     private String pendingTool="";
+    private GoalPlan plan;
     private void rememberRoute(){
         if(provider!=null && current())panel.navigation.remember(pkg,provider.provider,provider.consentRevision,
             SystemClock.elapsedRealtime(),route);
@@ -135,7 +136,7 @@ final class AppAgent {
         ui.removeCallbacks(answerTimeout);
         deadline=SystemClock.elapsedRealtime()+remaining;
         ui.postDelayed(timeout,remaining);
-        trace.clarified();
+        trace.clarified();plan=null;
         previous="";waits=0;
         panel.sessionWorking(goal.request,"Checking the screen again");
         observe(250);
@@ -249,9 +250,13 @@ final class AppAgent {
             ((VisualGateway.HttpTransport)client).allowFirstImage();
             lastPicture=screen.digest;
         }
+        if(plan!=null)input.put("plan",new JSONObject().put("stages",new org.json.JSONArray(plan.stages))
+            .put("progress",plan.progress));
         String reply=client.complete(service,session,provider,prompt,input);
-        AgentStep step=AgentStep.parse(reply,goal,screen,trace.canBack());
-        if(!menu.permits(step))return null;
+        GoalPlan.Reply result=GoalPlan.parse(reply,goal,screen,trace,menu);
+        AgentStep step=result.action;
+        if(step==null)return null;
+        plan=result.plan;
         if(step.tool.equals("stop") && trace.canBack() && !goal.media){
             // Recover only inside the task's own navigation stack, never from a
             // sensitive dialog or a form. A new snapshot still has to validate.
@@ -299,6 +304,7 @@ final class AppAgent {
     private void execute(AgentStep step,ScreenBinding screen,ScreenFrame freshFrame){
         if(!current() || screen.window==null || !screen.window.equals(ScreenCapture.activeWindow(service)) ||
                 ScreenCapture.unsafeWindow(service,screen.window)!=null){finish("The screen changed. Stopped.");return;}
+        if(plan!=null && !step.tool.equals("ask"))panel.sessionWorking(goal.request,plan.caption());
         if(step.tool.equals("ask")){ask(step.text,screen);return;}
         if(!trace.reserve(step,screen)){retry("Repeated action blocked. Choose another path.");return;}
         ScreenBinding.Anchor a=screen.anchor(step.id);
