@@ -13,6 +13,7 @@ final class SpokenPair {
         window=source;
         choices=new ArrayList<>(items);
     }
+    List<ScreenBinding.Anchor> anchors(){return Collections.unmodifiableList(choices);}
     ScreenBinding.Anchor select(String answer){
         String words=answer.trim().replaceFirst("(?i)[, ]+please[.!]?$","")
             .replaceFirst("(?i)^(?:no,? )?(?:actually |i meant )","");

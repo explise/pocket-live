@@ -42,6 +42,30 @@ final class LiveMarker {
             badge.animate().alpha(1f).scaleX(1).scaleY(1).setStartDelay(i*35L).setDuration(155).start();
         }
     }
+    void guide(List<ScreenBinding.Anchor> anchors,LiveStyle style,Rect panel){
+        clear();
+        int size=style.dp(28);
+        android.util.DisplayMetrics screen=owner.getResources().getDisplayMetrics();
+        int[][] positions=QuestionChoices.badges(anchors,screen.widthPixels,screen.heightPixels,size,
+            panel.left,panel.top,panel.right,panel.bottom);
+        if(positions==null)return;
+        for(int i=0;i<2;i++){
+            TextView pin=MarkedChoices.badge(style,i);
+            pin.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            LayoutParams p=new LayoutParams(size,size,LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                LayoutParams.FLAG_NOT_FOCUSABLE|LayoutParams.FLAG_NOT_TOUCHABLE|
+                LayoutParams.FLAG_LAYOUT_IN_SCREEN|LayoutParams.FLAG_LAYOUT_NO_LIMITS,PixelFormat.TRANSLUCENT);
+            p.gravity=Gravity.TOP|Gravity.LEFT;
+            p.x=positions[i][0];p.y=positions[i][1];
+            try{wm.addView(pin,p);}catch(RuntimeException failed){clear();return;}
+            pins.add(pin);
+        }
+    }
+    int attachedCount(){
+        int count=0;
+        for(View pin:pins)if(pin.isAttachedToWindow())count++;
+        return count;
+    }
     LiveMarker(HarnessService owner) {
         this.owner=owner;
         wm=owner.getSystemService(WindowManager.class);

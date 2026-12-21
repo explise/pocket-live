@@ -154,6 +154,9 @@ final class AppAgent {
         return SearchCheckpoint.category(goal.topic);
     }
     QuestionChoices choices(){return options==null?null:options.display;}
+    List<ScreenBinding.Anchor> choiceAnchors(){
+        return options==null?Collections.emptyList():options.anchors();
+    }
     boolean sameSource(){
         return current() && questionWindow.equals(ScreenCapture.activeWindow(service))
             && ScreenCapture.unsafeWindow(service,questionWindow)==null;

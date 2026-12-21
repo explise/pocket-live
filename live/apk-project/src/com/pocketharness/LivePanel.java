@@ -66,6 +66,12 @@ final class LivePanel implements AppAgent.ResultOwner {
     private final TextView headline,detail;
     private final ImageButton cancel,keyboard;
     private final LiveMarker marker;
+    final LiveMarker questionPins;
+    private int guideVersion;
+    private void hideGuide(){
+        guideVersion++;
+        questionPins.clear();
+    }
     private final LiveContext context=new LiveContext();
     private final Runnable expire=context::clear;
     private final Runnable shrink=() -> idle("");
@@ -483,6 +489,7 @@ final class LivePanel implements AppAgent.ResultOwner {
     LivePanel(HarnessService service) {
         this.service = service;
         marker=new LiveMarker(service);
+        questionPins=new LiveMarker(service);
         wm = service.getSystemService(WindowManager.class);
         lp = new LayoutParams(-2,-2,LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 LayoutParams.FLAG_NOT_FOCUSABLE | LayoutParams.FLAG_NOT_TOUCH_MODAL,
@@ -605,6 +612,7 @@ final class LivePanel implements AppAgent.ResultOwner {
                 switch (e.getActionMasked()) {
                     case MotionEvent.ACTION_DOWN: y=e.getRawY(); dragging=false; break;
                     case MotionEvent.ACTION_MOVE:
+                        if(questionRows!=null)hideGuide();
                         if (!dragging && Math.abs(e.getRawY()-y)<ViewConfiguration.get(service).getScaledTouchSlop()) break;
                         if(!dragging){restingY=lp.y;placedByHand=true;invalidateDock();}
                         dragging=true;
@@ -1182,21 +1190,23 @@ final class LivePanel implements AppAgent.ResultOwner {
     private MarkedChoices questionRows;
     private void clearQuestionRows(){
         if(questionRows==null)return;
+        hideGuide();
         card.removeView(questionRows);
         questionRows=null;
         if(taskProgress!=null)taskProgress.setVisibility(View.VISIBLE);
     }
     void showQuestion(boolean focus,String note){
         if(!answering())return;
-        clearQuestionRows();
+        if(focus)hideGuide();
         compose(focus,note);
         AppAgent owner=appAgent;
         QuestionChoices choices=owner.choices();
         if(choices==null || !choices.line.equals(owner.question())){
+            clearQuestionRows();
             message.setText(owner.question());
             message.scrollTo(0,0);
             message.setVisibility(View.VISIBLE);
-        }else{
+        }else if(questionRows==null){
             AgentSession.Ticket ticket=agentSession.ticket();
             questionRows=new MarkedChoices(service,style,choices,index->{
                 if(owner!=appAgent || !answering() || !agentSession.current(ticket)
@@ -1217,6 +1227,17 @@ final class LivePanel implements AppAgent.ResultOwner {
         int ticket=++questionTurn;
         stopLocalSpeech();stopVoice();defocus();fieldText("");
         showQuestion(false,owner.sameSource()?"One question":"Task paused");
+        if(questionRows!=null){
+            final int version=++guideVersion;
+            final MarkedChoices shown=questionRows;
+            ui.postDelayed(()->{
+                if(version!=guideVersion || questionRows!=shown || owner!=appAgent || !answering()
+                        || !owner.sameSource() || !card.isShown() || editing || holdingBar)return;
+                int[] at=new int[2];card.getLocationOnScreen(at);
+                questionPins.guide(owner.choiceAnchors(),style,new Rect(at[0],at[1],
+                        at[0]+card.getWidth(),at[1]+card.getHeight()));
+            },200);
+        }
         if(!spoken || !owner.sameSource())return;
         localVoice=new BoardVoice(service,ok->{
             if(ticket!=questionTurn || owner!=appAgent || !answering())return;
@@ -1650,11 +1671,14 @@ final class LivePanel implements AppAgent.ResultOwner {
         });
     };
     void resize(){
+        hideGuide();
         if(reviewActive)failTask("Screen rotated. Review cancelled.");
         if(visualSession!=null)visualSession.onConfigurationChanged();
         layout();
     }
-    void onScreenEvent(){
+    void onScreenEvent(boolean windowsOnly){
+        // Adding a pass-through overlay can itself emit WINDOWS_CHANGED.
+        if(questionRows!=null && (!windowsOnly || !answering() || !appAgent.sameSource()))hideGuide();
         if(reviewActive){
             if(!reviewBasicValid()){
                 String problem=reviewProblem();

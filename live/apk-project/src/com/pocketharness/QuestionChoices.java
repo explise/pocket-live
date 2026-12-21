@@ -27,6 +27,24 @@ final class QuestionChoices {
 
     String label(int index){return names[index];}
 
+    // Both numbers or neither. Keep the original spoken order even if the
+    // second option is physically higher on the screen.
+    static int[][] badges(List<ScreenBinding.Anchor> anchors,int width,int height,int size,
+                          int left,int top,int right,int bottom){
+        if(anchors.size()!=2 || size<=0 || right<=left || bottom<=top)return null;
+        int[][] points=new int[2][2];
+        for(int i=0;i<2;i++){
+            ScreenBinding.Anchor a=anchors.get(i);
+            if(a.x1<0 || a.y1<0 || a.x2>width || a.y2>height ||
+                    a.x2-a.x1<size || a.y2-a.y1<size)return null;
+            if(a.x1<right && a.x2>left && a.y1<bottom && a.y2>top)return null;
+            int x=a.x2-size,y=a.y1+(a.y2-a.y1-size)/2;
+            if(i>0 && Math.abs(x-points[0][0])<size && Math.abs(y-points[0][1])<size)return null;
+            points[i][0]=x;points[i][1]=y;
+        }
+        return points;
+    }
+
     synchronized boolean claim(){
         if(used)return false;
         used=true;

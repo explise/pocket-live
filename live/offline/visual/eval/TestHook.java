@@ -360,6 +360,7 @@ public final class TestHook extends BroadcastReceiver {
             state.put("marks", marks);
             state.put("ui", surface.dumpUiForHarness());
             state.put("panel", panelText(live.card));
+            state.put("choicePins",live.questionPins.attachedCount());
             state.put("handsFree",live.handsFree());
             state.put("recording",live.wantsVoice() && live.voiceActivity!=null);
         }

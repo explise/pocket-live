@@ -14,9 +14,9 @@ public class HarnessService extends AccessibilityService {
         if(type==AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type==AccessibilityEvent.TYPE_VIEW_SELECTED ||
                 type==AccessibilityEvent.TYPE_WINDOWS_CHANGED || type==AccessibilityEvent.TYPE_VIEW_SCROLLED){
             live.scheduleDock();
-            if(type!=AccessibilityEvent.TYPE_VIEW_SELECTED) live.onScreenEvent();
+            if(type!=AccessibilityEvent.TYPE_VIEW_SELECTED) live.onScreenEvent(type==AccessibilityEvent.TYPE_WINDOWS_CHANGED);
         }else if(type==AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED){
-            live.onScreenEvent();
+            live.onScreenEvent(type==AccessibilityEvent.TYPE_WINDOWS_CHANGED);
         }
     }
     static boolean connected(){return instance!=null;}

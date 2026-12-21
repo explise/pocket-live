@@ -305,6 +305,8 @@ def run_to_review(goal, query, answer=None, clarify=False, spoken_answer=False, 
                 raise RuntimeError("Stale choice reached planner")
             return current, panel, None
         if {"Review result", action, "Cancel"}.issubset(panel.split(" | ")):
+            if current.get("choicePins") != 0:
+                raise RuntimeError("Choice badges survived review")
             label = store["choices"][ordinal_index(answer)] if clarify else store.get("label")
             if not label:
                 raise RuntimeError("Planner reached review without a selected label")
@@ -323,6 +325,9 @@ def run_to_review(goal, query, answer=None, clarify=False, spoken_answer=False, 
                               for i, label in enumerate(choices, 1))
             if rows not in panel:
                 raise RuntimeError("Missing numbered options on review question: " + panel)
+            if not (EVIDENCE / "choices.png").exists():
+                wait_depth(lambda: state("pins").get("choicePins")==2, 4, "Expected two attached choice markers")
+                screenshot("choices")
             if invalidation or reorder:
                 change = invalidation or "reverse"
                 # UI automation can unbind the live accessibility service mid-question.
@@ -335,6 +340,7 @@ def run_to_review(goal, query, answer=None, clarify=False, spoken_answer=False, 
                                if "Visible result: " in line]
                     return visible == expected and (bool(expected) or "Handoff Browse" in events)
                 wait_depth(changed, 6, "Fixture failed to update visible results")
+                wait_depth(lambda: state("pin_reset").get("choicePins")==0, 4, "Stale markers after " + change)
                 screenshot("after_" + change)
                 if "Which record should I use" not in state(change).get("panel", ""):
                     raise RuntimeError("Question lost before answering")
