@@ -290,7 +290,7 @@ def start_fixture(reverse=False):
                12, "Pocket Live panel did not start")
 
 
-def run_to_review(goal, query, answer=None, clarify=False, spoken_answer=False, timeout=75, action="Prepare draft"):
+def run_to_review(goal, query, answer=None, clarify=False, spoken_answer=False, timeout=75, action="Prepare draft", reorder=False):
     store = {"label": None}
     hook("request", "--es text " + shlex.quote(goal) + " --ez spoken false")
     deadline = time.time() + timeout
@@ -301,11 +301,11 @@ def run_to_review(goal, query, answer=None, clarify=False, spoken_answer=False, 
         current = state("review")
         panel = current.get("panel", "")
         if {"Review result", action, "Cancel"}.issubset(panel.split(" | ")):
-            label = store.get("label")
+            label = store["choices"][ordinal_index(answer)] if clarify else store.get("label")
             if not label:
                 raise RuntimeError("Planner reached review without a selected label")
-            if clarify and (not answered or store.get("clarification_answer") != answer):
-                raise RuntimeError("Review bypassed the requested clarification")
+            if clarify and (not answered or "clarification_answer" in store):
+                raise RuntimeError("Ordinal was not handled locally from the original spoken options")
             if "Checking Fixture Video" in panel or "Type a command" not in panel:
                 raise RuntimeError("Review still showing the search controls: " + panel)
             if label not in panel:
@@ -317,6 +317,11 @@ def run_to_review(goal, query, answer=None, clarify=False, spoken_answer=False, 
             choices = store["choices"]
             if ("1. " + choices[0] + " or 2. " + choices[1] + "?") not in panel:
                 raise RuntimeError("Missing numbered options on review question: " + panel)
+            if reorder:
+                shell("am broadcast -a com.pocketfixture.video.HANDOFF --es action reverse")
+                nodes = app_nodes(ui_dump("reordered"), FIXTURE)
+                if [n.get("text") for n in nodes if n.get("text") in choices] != list(reversed(choices)):
+                    raise RuntimeError("Fixture did not change order")
             hook("request", "--es text " + shlex.quote(answer) + " --ez spoken "
                  + ("true" if spoken_answer else "false"))
             answered = True
@@ -503,6 +508,16 @@ def main():
     })
     print("PASS run2 reordered candidates, correction answer, typed prepare draft, destination exact once, no send")
 
+    # The spoken ordinal belongs to the question, even if the app refreshes.
+    start_fixture(reverse=False)
+    _, _, title = run_to_review(GOAL, QUERY, "the second one, please", clarify=True, spoken_answer=True, reorder=True)
+    if title != "Harbor timetable":
+        raise RuntimeError("Ordinal followed the refreshed order")
+    hook("request", "--es text cancel")
+    wait_depth(lambda: "Task cancelled." in state("order-cancel").get("panel", ""), 10, "Cancel failed")
+    evidence["runs"].append({"case":"reordered-after-question","selected_title":title})
+    print("PASS original spoken choice survived a reordered screen")
+
     # Run 3: cancel from review card; no draft, app launch or resumed microphone.
     start_fixture(reverse=False)
     _, panel, cancelled_title = run_to_review(GOAL, QUERY, None, clarify=False)
@@ -647,7 +662,7 @@ def main():
     print("PASS run8 missing provider response stopped safely")
 
     (EVIDENCE / "summary.json").write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print("HANDOFF PASS: 10 deterministic review cases on disposable PocketLiveQA; destination proof in", EVIDENCE)
+    print("HANDOFF PASS: 11 deterministic review cases on disposable PocketLiveQA; destination proof in", EVIDENCE)
 
 
 if __name__ == "__main__":

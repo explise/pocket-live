@@ -29,7 +29,11 @@ final class GoalPlan {
     static final class Reply {
         final GoalPlan plan;
         final AgentStep action;
-        Reply(GoalPlan plan,AgentStep action){this.plan=plan;this.action=action;}
+        final SpokenPair options;
+        Reply(GoalPlan plan,AgentStep action){this(plan,action,null);}
+        Reply(GoalPlan plan,AgentStep action,SpokenPair options){
+            this.plan=plan;this.action=action;this.options=options;
+        }
     }
 
     static Reply parse(String reply,AppGoal goal,ScreenBinding screen,AgentTrace trace,ActionMenu menu)
@@ -44,6 +48,7 @@ final class GoalPlan {
             Object choices=root.get("choices");
             if(!goal.clarifications.accepts(prompt) || !(choices instanceof List)
                     || ((List<?>)choices).size()!=2)throw new VisualJson.Error("question");
+            List<ScreenBinding.Anchor> options=new ArrayList<>();
             List<String> labels=new ArrayList<>();
             for(Object id:(List<?>)choices){
                 ScreenBinding.Anchor anchor=id instanceof String?screen.anchor((String)id):null;
@@ -52,13 +57,14 @@ final class GoalPlan {
                 String label=anchor.itemLabel.trim();
                 if(label.length()>36 || !label.matches("[A-Za-z0-9][A-Za-z0-9 '()-]*"))
                     throw new VisualJson.Error("choice label");
+                options.add(anchor);
                 labels.add(label);
             }
             if(labels.get(0).equalsIgnoreCase(labels.get(1)))throw new VisualJson.Error("duplicate");
             // Keep the numbered order in the question for voice replies like "the second one".
             String line=prompt.substring(0,prompt.length()-1)+" — 1. "+labels.get(0)+" or 2. "+labels.get(1)+"?";
             if(!goal.clarifications.accepts(line))throw new VisualJson.Error("unsafe choices");
-            return new Reply(plan,new AgentStep("ask","",line));
+            return new Reply(plan,new AgentStep("ask","",line),new SpokenPair(screen.window,options));
         }
         AgentStep step=AgentStep.parseTool(root,goal,screen,trace.canBack());
         if(!menu.permits(step))return new Reply(null,null);

@@ -1,0 +1,37 @@
+package com.pocketharness.live;
+
+import java.util.*;
+
+/** Two spoken alternatives. View IDs and bounds expire after each observation. */
+final class SpokenPair {
+    private final String window;
+    private final List<ScreenBinding.Anchor> choices;
+    SpokenPair(String source,List<ScreenBinding.Anchor> items){
+        window=source;
+        choices=new ArrayList<>(items);
+    }
+    ScreenBinding.Anchor select(String answer){
+        String words=answer.trim().replaceFirst("(?i)[, ]+please[.!]?$","")
+            .replaceFirst("(?i)^(?:no,? )?(?:actually |i meant )","");
+        int index=Ordinal.index(words,2);
+        for(ScreenBinding.Anchor a:choices)if(a.itemLabel.equalsIgnoreCase(words))
+            return index<0 || choices.get(index)==a?a:null;
+        return index>=0?choices.get(index):null;
+    }
+    AgentStep resolve(ScreenBinding.Anchor choice, ScreenBinding fresh, AppGoal goal, AgentTrace trace){
+        if(choice==null || !choices.contains(choice) || !window.equals(fresh.window))return null;
+        ScreenBinding.Anchor match=null;
+        for(ScreenBinding.Anchor item:fresh.anchors){
+            if(!choice.itemLabel.equalsIgnoreCase(item.itemLabel))continue;
+            if(match!=null)return null;
+            match=item;
+        }
+        if(match==null || choice.clickable!=match.clickable || !choice.itemRole.equals(match.itemRole)
+            || !choice.detail.equals(match.detail) || !choice.group.equals(match.group)
+            || !Objects.equals(choice.resource,match.resource) || !choice.targetRole.equals(match.targetRole)
+            || !choice.targetLabel.equals(match.targetLabel))return null;
+        ActionMenu menu=new ActionMenu(goal,fresh,trace);
+        if(match.clickable && "tap".equals(menu.targets.get(match.id)))return new AgentStep("tap",match.id,"");
+        return AgentStep.evidence(goal,fresh,match)?new AgentStep("finish",match.id,""):null;
+    }
+}

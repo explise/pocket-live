@@ -109,7 +109,20 @@ public final class AppGoalTest {
         AgentTrace trace=new AgentTrace();
         ActionMenu menu=new ActionMenu(goal,options,trace);
         String pair=ask.substring(0,ask.length()-1)+",\"choices\":[\"n2\",\"n1\"]}";
-        AgentStep numbered=GoalPlan.parse(pair,goal,options,trace,menu).action;
+        GoalPlan.Reply numberedReply=GoalPlan.parse(pair,goal,options,trace,menu);
+        AgentStep numbered=numberedReply.action;
+        SpokenPair spoken=numberedReply.options;
+        ScreenBinding.Anchor second=spoken.select("the second one, please");
+        assert second.itemLabel.equals("Weekend");
+        assert spoken.select("no, actually the second one")==second;
+        assert spoken.select("second and send")==null;
+        assert spoken.select("option two")==second;
+        assert spoken.select("third")==null;
+        assert new SpokenPair(options.window,screen("Second","First").anchors).select("first")==null;
+        assert spoken.resolve(second,screen("Today","Weekend"),goal,trace).id.equals("n2");
+        assert spoken.resolve(second,screen("Today","Monday"),goal,trace)==null;
+        assert spoken.resolve(second,screen("Weekend","Weekend"),goal,trace)==null;
+        assert spoken.resolve(second,new ScreenBinding("t","go",1,"other / 1","d",1,100,options.anchors),goal,trace)==null;
         assert numbered.text.equals("Which forecast should I find — 1. Today or 2. Weekend?");
         for(String id:new String[]{"n2","n3","n4","n5","n99"}){
             try{GoalPlan.parse(pair.replace("n1",id),goal,options,trace,menu);throw new AssertionError(id);}

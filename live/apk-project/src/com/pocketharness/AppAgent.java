@@ -30,6 +30,8 @@ final class AppAgent {
     private final List<String> route=new ArrayList<>();
     private String pendingTool="";
     private GoalPlan plan;
+    private SpokenPair options;
+    private ScreenBinding.Anchor choice;
     private void rememberRoute(){
         if(provider!=null && current())panel.navigation.remember(pkg,provider.provider,provider.consentRevision,
             SystemClock.elapsedRealtime(),route);
@@ -129,9 +131,14 @@ final class AppAgent {
         if(!waiting())return;
         if(Clarifications.cancel(text)){finish("Task cancelled.");return;}
         if(!sameSource()){finish("The app or provider changed. Task stopped.");return;}
+        if(options!=null && options.select(text)==null){
+            panel.showQuestion(false,"Say first, second, or the exact name.");return;
+        }
         if(Hybrid.sensitive(text) || !goal.clarifications.answer(question,text)){
             panel.showQuestion(false,"Give a short answer without private details.");return;
         }
+        choice=options==null?null:options.select(text);
+        if(choice==null)options=null;
         question="";if(goal.image==null)questionWindow="";
         spoken=byVoice;
         ui.removeCallbacks(answerTimeout);
@@ -264,6 +271,7 @@ final class AppAgent {
         GoalPlan.Reply result=GoalPlan.parse(reply,goal,screen,trace,menu);
         AgentStep step=result.action;
         if(step==null)return null;
+        options=result.options;
         plan=result.plan;
         if(step.tool.equals("stop") && !goal.media && menu.canAutoBack(screen))
             return new AgentStep("back","","");
@@ -277,7 +285,21 @@ final class AppAgent {
     private void choose(ScreenCapture.Capture snapshot){
         if(cancelled)return;
         try{
-            AgentStep step=goal.image!=null?goal.image.choose(goal,snapshot.binding):provider==null?localStep(snapshot.binding):plan(snapshot);
+            final AgentStep step;
+            if(choice!=null){
+                step=options.resolve(choice,snapshot.binding,goal,trace);
+                if(step==null){
+                    ui.post(()->{
+                        if(cancelled)return;
+                        options=null;choice=null;
+                        if(!current() || !snapshot.binding.window.equals(ScreenCapture.activeWindow(service))){
+                            finish("The app changed. Task stopped.");return;
+                        }
+                        ask("Which item do you want now, by name?",snapshot.binding);
+                    });
+                    return;
+                }
+            }else step=goal.image!=null?goal.image.choose(goal,snapshot.binding):provider==null?localStep(snapshot.binding):plan(snapshot);
             if(step==null && goal.image!=null){
                 ui.post(()->ask("Which picture should I tap, counting from the top left?",snapshot.binding));
                 return;
@@ -308,6 +330,7 @@ final class AppAgent {
                 ScreenCapture.unsafeWindow(service,screen.window)!=null){finish("The screen changed. Stopped.");return;}
         if(plan!=null && !step.tool.equals("ask"))panel.sessionWorking(goal.request,plan.caption());
         if(step.tool.equals("ask")){ask(step.text,screen);return;}
+        choice=null;options=null;
         if(!trace.reserve(step,screen)){retry("Repeated action blocked. Choose another path.");return;}
         ScreenBinding.Anchor a=screen.anchor(step.id);
         if(step.tool.equals("finish")){
