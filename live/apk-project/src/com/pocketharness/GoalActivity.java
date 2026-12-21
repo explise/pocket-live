@@ -93,9 +93,8 @@ public class GoalActivity extends Activity {
     }
     // A small, closed grammar runs only during opted-in playback. Never route
     // playback audio to full transcription, a tool or a provider.
-    private static final String CONTROLS="[\"stop speaking\",\"stop listening\",\"stop sharing\","
-        +"\"go offline\",\"stop\",\"don't stop speaking\",\"do not stop speaking\","
-        +"\"stop sign\",\"start speaking\",\"[unk]\"]";
+    private static final String CONTROLS="["+PlaybackIntent.MUTE_PHRASES
+        +",\"stop listening\",\"stop\",\"stop sharing\",\"go offline\",\"stop sign\",\"[unk]\"]";
     private void watchPlayback(boolean avoidMute){
         if(ended)return;
         AudioRecord input=null;

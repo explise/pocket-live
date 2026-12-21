@@ -7,7 +7,8 @@ import org.vosk.Recognizer;
 /** This decoder never delivers dictation, actions or cloud requests. */
 final class PlaybackCommands implements AutoCloseable {
     static final int NONE=PlaybackIntent.NONE, MUTE=PlaybackIntent.MUTE, OFFLINE=PlaybackIntent.OFFLINE;
-    private static final String GRAMMAR="[\"stop speaking\",\"start speaking\",\"do not stop speaking\",\"don't stop speaking\",\"stop sharing\",\"stop sign\",\"[unk]\"]";
+    private static final String GRAMMAR="["+PlaybackIntent.MUTE_PHRASES
+        +",\"stop sharing\",\"go offline\",\"stop sign\",\"[unk]\"]";
     private final Recognizer decoder;
     private final Model model;
     private Recognizer secondary;

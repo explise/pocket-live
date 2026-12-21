@@ -7,7 +7,18 @@ public final class PlaybackIntentTest {
         for(String text:new String[]{"stop","stop listening","stop speaking","do not stop speaking",
                 "don't stop speaking","start speaking","stop sign","stop speaking later",null})
             assert classify(false,text)==NONE;
-        assert classify(true,"stop speaking")==MUTE;
+        for(String phrase:new String[]{"stop speaking","stop talking","please stop talking","stop speaking please",
+                "please stop speaking","stop talking please"}){
+            assert classify(false,phrase)==NONE;
+            assert classify(true,phrase)==MUTE;
+            assert PlaybackIntent.MUTE_PHRASES.contains("\""+phrase+"\"");
+        }
+        for(String phrase:new String[]{"do not stop talking","never stop talking","don't stop speaking",
+                "stop speaking later","start talking","please stop talking tomorrow"}){
+            assert classify(false,phrase)==NONE;
+            assert classify(true,phrase)==NEGATED;
+        }
+        assert classify(false,"go offline")==OFFLINE;
         assert classify(true,"stop listening")==END;
         assert classify(true,"do not stop speaking")==NEGATED;
         assert classify(true,"stop sign")==NEGATED;
