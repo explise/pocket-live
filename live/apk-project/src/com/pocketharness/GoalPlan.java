@@ -38,9 +38,12 @@ final class GoalPlan {
 
     static Reply parse(String reply,AppGoal goal,ScreenBinding screen,AgentTrace trace,ActionMenu menu)
             throws VisualJson.Error {
-        Object raw=VisualJson.parse(reply,1024,4);
-        if(!(raw instanceof Map))throw new VisualJson.Error("shape");
-        Map<?,?> root=(Map<?,?>)raw;
+        return parse(ModelTurn.STRICT,reply,goal,screen,trace,menu);
+    }
+
+    static Reply parse(ModelTurn format,String reply,AppGoal goal,ScreenBinding screen,
+                       AgentTrace trace,ActionMenu menu) throws VisualJson.Error {
+        Map<?,?> root=format.decode(reply);
         GoalPlan plan=root.containsKey("plan")?parsePlan(root.remove("plan")):null;
         if(root.containsKey("choices")){
             if(!"ask".equals(root.get("tool")) || root.size()!=3)throw new VisualJson.Error("choices");
