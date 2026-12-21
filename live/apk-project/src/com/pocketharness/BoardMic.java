@@ -28,7 +28,7 @@ final class BoardMic {
     private boolean allowMute;
     ReplyEcho startPlayback(String line){
         reference=new ReplyEcho();
-        allowMute=!Sketch.words(line).contains("stop speaking");
+        allowMute=!PlaybackIntent.narratesMute(line);
         hold(true);return reference;
     }
     private static android.media.audiofx.AcousticEchoCanceler echoFilter(AudioRecord mic){

@@ -383,7 +383,7 @@ final class LivePanel implements AppAgent.ResultOwner {
             status("Listening for “stop speaking”");
             layout();
             service.startActivity(microphoneIntent().putExtra("interrupt",true)
-                .putExtra("avoidMute",text.toLowerCase(Locale.ROOT).contains("stop speaking")));
+                .putExtra("avoidMute",PlaybackIntent.narratesMute(text)));
         }catch(RuntimeException unavailable){endTalk();}
     }
     private void releaseInterruptMic(){

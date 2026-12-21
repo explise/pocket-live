@@ -8,6 +8,10 @@ final class PlaybackIntent {
         +"\"stop talking\",\"please stop talking\",\"stop talking please\","
         +"\"start speaking\",\"start talking\",\"don't stop speaking\",\"do not stop speaking\","
         +"\"don't stop talking\",\"do not stop talking\",\"never stop speaking\",\"never stop talking\"";
+    static boolean narratesMute(String line){
+        String words=line.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z]+"," ");
+        return words.contains("stop speaking") || words.contains("stop talking");
+    }
     static int classify(boolean complete,String words){
         if(words==null)return NONE;
         String text=words.trim().toLowerCase(java.util.Locale.ROOT);

@@ -31,7 +31,7 @@ final class PlaybackCommands implements AutoCloseable {
         if(primary==OFFLINE)return OFFLINE;
         try{
             if(secondary==null)secondary=new Recognizer(model,16000,GRAMMAR);
-            ref.filter(alternate,n);
+            ref.filter(alternate,n,data);
             int other=decode(secondary,alternate,n);
             return decide(primary,other);
         }catch(Exception|LinkageError ignored){

@@ -137,12 +137,22 @@ final class ReplyEcho {
     }
     private final short[] clean=new short[800];
     private int lost;
-    void filter(short[] data,int n){
+    void filter(short[] data,int n,short[] direct){
         if(n>clean.length || n<320)return;
         System.arraycopy(data,0,clean,0,n);
         suppress(clean,n);
-        long before=0,after=0;
-        for(int i=0;i<n;i++){before+=data[i]*data[i];after+=clean[i]*clean[i];}
+        long before=0,after=0,residual=0;
+        for(int i=0;i<n;i++){
+            before+=data[i]*data[i];
+            after+=clean[i]*clean[i];
+            residual+=direct[i]*direct[i];
+        }
+        // A near-perfect direct match can be missed by the reflection tracker.
+        // Keep the residual (including quieter user speech) instead of the echo.
+        if(residual<.01*before && residual<after){
+            System.arraycopy(direct,0,data,0,n);
+            return;
+        }
         if(after>=before){
             if(locked>=2 && ++lost>=5){
                 locked=0;lost=0;
