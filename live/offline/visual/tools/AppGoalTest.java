@@ -340,6 +340,22 @@ public final class AppGoalTest {
         assert checklist!=null && checklist.destination==AppGoal.Destination.LIST;
         assert checklist.destination.accepts("create checklist") && !checklist.destination.accepts("create board");
         assert AppGoal.route("In Fixture Video, find Harbor then add the result to a new checklist",false)==null;
+        String browse="In Gallery, find Winter";
+        for(String suffix:new String[]{" and create a new whiteboard with it",", then make a new board from that title",
+                " and write the result onto a new board"}){
+            AppGoal local=AppGoal.route(browse+suffix,true);
+            assert local!=null && local.destination==AppGoal.Destination.BOARD && local.request.equals(browse);
+            assert !local.destination.accepts("yes") && !local.destination.accepts("create checklist");
+            assert AppGoal.route(browse+suffix,false)==null;
+        }
+        AppGoal list=AppGoal.route(browse+" and use that result to make a new checklist",true);
+        assert list!=null && list.destination==AppGoal.Destination.LIST && list.request.equals(browse);
+        for(String suffix:new String[]{" and create a new board with it and delete it",
+                " and do not create a new board with it", " and put it on a new board or checklist"," and create a new board with it for Dana",
+                " and put it on a new board and create a new checklist with it",
+                " and make a new board from it and draft an email about it"}){
+            assert AppGoal.route(browse+suffix,true)==null:suffix;
+        }
         compoundDraftGoal();
         draftEvidence();
         String emojiTitle="🌊"+String.join("",Collections.nCopies(99,"a"));

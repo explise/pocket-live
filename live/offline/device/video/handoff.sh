@@ -654,7 +654,9 @@ def main():
     # The destination is chosen by the original command, never by the planner.
     for destination, action in [("whiteboard", "Create board"), ("checklist", "Create checklist")]:
         start_fixture()
-        goal = "In Fixture Video, find Orchard and put it on a new " + destination
+        goal = "In Fixture Video, find Orchard and " + (
+            "create a new whiteboard with it" if destination == "whiteboard"
+            else "use that result to make a new checklist")
         _, _, label = run_to_review(goal, "Orchard", "the second one", clarify=True, action=action)
         if label != "Orchard schedule":
             raise RuntimeError("Unexpected board source")

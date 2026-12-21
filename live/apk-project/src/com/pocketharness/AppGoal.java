@@ -24,9 +24,15 @@ final class AppGoal {
         }
     }
     // The user chooses the destination. The provider sees only the browse clause.
+    private static final String RESULT="(?:it|that|this|(?:(?:the|that|this) )?(?:result|title|selection))";
+    private static final String NEW_BOARD="(?:a )?new (whiteboard|board|checklist)";
     private static final Pattern LOCAL_DESTINATION=Pattern.compile(
-        "(?i)^(.+?)\\s*,?\\s+(?:and |then |and then )?(?:put|save|add|copy) (?:it|(?:the |that )?(?:result|title)) "
-        +"(?:on|in|to|into) (?:a )?new (whiteboard|board|checklist)$");
+        "(?i)^(.+?),? (?:and then |and |then )?(?:"
+        +"(?:put|save|add|copy|write) "+RESULT+" (?:on|in|to|into|onto) "+NEW_BOARD
+        +"|(?:create|make) "+NEW_BOARD+" (?:with|from|using) "+RESULT
+        +"|use "+RESULT+" to (?:create|make) "+NEW_BOARD+")$");
+    private static final Pattern LOCAL_INTENT=Pattern.compile(
+        "(?i).*\\b(?:and|then) (?:create|make|put|save|write|add|copy|use) .+?\\b(?:whiteboard|board|checklist)\\b.*");
     final Destination destination;
     final boolean draftResult;
     final Clarifications clarifications=new Clarifications();
@@ -84,9 +90,14 @@ final class AppGoal {
         if(!destination.matches()){
             destination=LOCAL_DESTINATION.matcher(s);
             if(!destination.matches())return null;
-            kind=destination.group(2).equalsIgnoreCase("checklist")?Destination.LIST:Destination.BOARD;
+            if(s.matches("(?i).*\\b(?:not|never|don['’]t|without|instead of|or)\\b.*"))return null;
+            String type=destination.group(2);
+            if(type==null)type=destination.group(3);
+            if(type==null)type=destination.group(4);
+            kind=type.equalsIgnoreCase("checklist")?Destination.LIST:Destination.BOARD;
         }
         String browse=destination.group(1).trim();
+        if(LOCAL_DESTINATION.matcher(browse).matches() || LOCAL_INTENT.matcher(browse).matches())return null;
         if(browse.length()<2 || s.matches("(?is).*@.*|.*https?://.*|.*www\\..*|.*\\p{Cf}.*"))return null;
         if(browse.matches("(?i).*\\b(?:draft|email|e-mail|compose|send|reply|forward|post|publish|share|submit|delete|remove|"
                 +"erase|discard|buy|purchase|pay|order|book|reserve|transfer|donate|subscribe|unsubscribe|install|uninstall|"
@@ -116,10 +127,11 @@ final class AppGoal {
     }
 
     static AppGoal route(String raw,boolean allowModel){
-        if(allowModel && raw!=null){
+        if(allowModel && raw!=null && raw.length()<=400){
             String normalized=raw.trim().replaceAll(" +"," ").replaceFirst("[.!?]+$","")
                 .replaceFirst("(?i)^(?:(?:please|can you|could you|would you|ask deep ?seek(?: to)?) +)+","");
             if(LOCAL_DESTINATION.matcher(normalized).matches())return compoundGoal(raw);
+            if(LOCAL_INTENT.matcher(normalized).matches())return null;
             if(normalized.matches("(?i).*\\b(?:draft|write|compose)\\s+(?:an?\\s+)?(?:e-?mail|mail)\\b.*"))
                 return compoundGoal(raw);
         }
