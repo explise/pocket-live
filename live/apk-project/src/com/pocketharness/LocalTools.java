@@ -7,6 +7,7 @@ final class LocalTools {
         if(c.getSystemService(KeyguardManager.class).isKeyguardLocked())return false;
         Class<? extends Activity> page;
         if(StatementAmounts.request(text)!=null)page=StatementActivity.class;
+        else if(PhotoField.requested(text)!=null)page=PhotoActivity.class;
         else return false;
         try{
             c.startActivity(new Intent(c,page).putExtra("request",text)

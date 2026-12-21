@@ -156,4 +156,48 @@ final class VisualGateway {
             }
         }
     }
+    /** One photo, one provider call. No screen data, tools, history or redirects. */
+    static final class PhotoTransport {
+        private final Context ctx; private final GoCredential.Binding binding;
+        private final byte[] jpeg; private final PhotoField.Check check;
+        private volatile HttpsURLConnection active; private volatile boolean cancelled;
+        PhotoTransport(Context c,GoCredential.Binding b,byte[] j,PhotoField.Check k){ctx=c;binding=b;jpeg=j;check=k;}
+        void cancel(){cancelled=true;HttpsURLConnection c=active;if(c!=null)CLEANUP.execute(c::disconnect);}
+        private void verify()throws Exception{
+            if(cancelled||Thread.currentThread().isInterrupted())throw new InterruptedException("cancelled");
+            SharedPreferences p=Hybrid.prefs(ctx);
+            if(binding==null||!GoCredential.current(p,binding)||!Hybrid.imagesAllowed(ctx)||!check.ok())
+                throw new SecurityException("photo");
+        }
+        PhotoField.Reading complete(String field)throws Exception{
+            if(jpeg==null||jpeg.length==0||jpeg.length>PhotoField.MAX_JPEG)throw new SecurityException("photo");
+            verify();
+            String url="data:image/jpeg;base64,"+android.util.Base64.encodeToString(jpeg,android.util.Base64.NO_WRAP);
+            JSONArray content=new JSONArray()
+                .put(new JSONObject().put("type","text").put("text","Read only this printed field: "+field))
+                .put(new JSONObject().put("type","image_url").put("image_url",new JSONObject().put("url",url)));
+            JSONArray messages=new JSONArray()
+                .put(new JSONObject().put("role","system").put("content",PhotoField.prompt()))
+                .put(new JSONObject().put("role","user").put("content",content));
+            byte[] data=new JSONObject().put("stream",true).put("model",binding.model).put("max_tokens",160)
+                .put("thinking",new JSONObject().put("type","disabled")).put("messages",messages)
+                .toString().getBytes(StandardCharsets.UTF_8);
+            HttpsURLConnection conn=(HttpsURLConnection)new URL(binding.endpoint).openConnection();
+            try{
+                active=conn;verify();
+                conn.setRequestMethod("POST");conn.setConnectTimeout(CONNECT_TIMEOUT);conn.setReadTimeout(READ_TIMEOUT);
+                conn.setUseCaches(false);conn.setInstanceFollowRedirects(false);conn.setDoOutput(true);
+                conn.setFixedLengthStreamingMode(data.length);conn.setRequestProperty("Content-Type","application/json");
+                conn.setRequestProperty("User-Agent","PocketLive/0.80 (Android)");
+                if(!binding.direct)conn.setRequestProperty("x-opencode-session","photo-"+System.nanoTime());
+                GoCredential.authorize(conn,Hybrid.prefs(ctx),binding);
+                verify();
+                try(OutputStream out=conn.getOutputStream()){verify();out.write(data);}
+                verify();int code=conn.getResponseCode();ProviderErrors.check(code,binding.direct);
+                String raw=ProviderStream.read(conn.getInputStream(),262144,()->verify());
+                verify();
+                return PhotoField.parse(raw);
+            }finally{active=null;conn.disconnect();}
+        }
+    }
 }
