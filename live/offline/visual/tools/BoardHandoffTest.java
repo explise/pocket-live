@@ -13,6 +13,16 @@ public final class BoardHandoffTest {
                 i%4==2?500:100,i%4!=3)==null;
             assert BoardHandoff.claim(token,"demo",list,110,true)==null;
         }
+        for(String invalid:new String[]{null,"","  Reviewed  ","Send it now","<b>Changed</b>","https://example.test"}){
+            String prior=BoardHandoff.offer("Original","demo",false,1,500);
+            try{
+                BoardHandoff.offer(invalid,"demo",false,2,500);
+                throw new AssertionError("invalid replacement was accepted");
+            }catch(IllegalArgumentException expected){}
+            assert BoardHandoff.claim(prior,"demo",false,3,true)==null;
+        }
+        String expiring=BoardHandoff.offer("Original","demo",false,5,100000);
+        assert BoardHandoff.claim(expiring,"demo",false,15005,true)==null;
         String old=BoardHandoff.offer("Old","demo",false,1,100000);
         String fresh=BoardHandoff.offer("New","demo",false,2,100000);
         BoardHandoff.revoke(old);

@@ -19,7 +19,11 @@ final class BoardHandoff {
     }
 
     static synchronized String offer(String title,String pkg,boolean checklist,long now,long deadline){
-        if(title==null || title.trim().isEmpty() || pkg==null || pkg.isEmpty() || now<0 || deadline<=now)
+        // A new attempt supersedes the old review, even when rejected. Never
+        // rewrite a title after the user has approved its exact value.
+        pending=null;
+        if(title==null || !title.equals(TaskRun.cleanLabel(title)) || pkg==null || pkg.trim().isEmpty()
+                || now<0 || deadline<=now)
             throw new IllegalArgumentException("Expired or incomplete review");
         pending=new BoardHandoff(title,pkg,checklist,now,Math.min(deadline,now+15000));
         return pending.token;
