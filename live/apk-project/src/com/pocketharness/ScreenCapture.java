@@ -234,12 +234,10 @@ final class ScreenCapture {
         final int id;
         final String label, role;
         final Rect bounds;
-        final String resource;
-        ClickTarget(int id, String label, String role, Rect bounds) {
-            this(id,label,role,bounds,"");
-        }
-        ClickTarget(int id, String label, String role, Rect bounds, String resource) {
+        final String resource,state;
+        ClickTarget(int id, String label, String role, Rect bounds, String resource, String state) {
             this.resource=resource;
+            this.state=state;
             this.id = id; this.label = label; this.role = role; this.bounds = bounds;
         }
     }
@@ -356,9 +354,12 @@ final class ScreenCapture {
             String nav=images?ScreenBinding.navigationLabel(pkg,resource):"";
             if(!nav.isEmpty())resourceCounts.put(resource,resourceCounts.containsKey(resource)?resourceCounts.get(resource)+1:1);
             String cls = String.valueOf(n.getClassName());
+            String state=((n.isSelected()?"selected ":"")
+                +(n.isCheckable()?(n.isChecked()?"checked ":"unchecked "):"")
+                +(bounds!=null && !bounds.equals(raw)?"partial":"")).trim();
             ClickTarget click = inherited;
             if (n.isClickable() && n.isEnabled() && bounds != null) {
-                click = new ClickTarget(clicks++, own, cls, new Rect(bounds));
+                click = new ClickTarget(clicks++, own, cls, new Rect(bounds),"",state);
                 // Preserve individual web image buttons even inside a single collection row.
                 if (picturesOnly && !n.isCheckable() && ImageRequest.picture(cls,own,bounds.width(),bounds.height(),width))
                     pictures.add(new Group(truncate(own,ScreenFrame.MAX_LABEL),"photo",bounds,false,click));
@@ -385,7 +386,7 @@ final class ScreenCapture {
                 boolean known=!nav.isEmpty() && n.isClickable() && n.isEnabled() && !n.isCheckable()
                     && android.text.TextUtils.isEmpty(n.getText()) && android.text.TextUtils.isEmpty(n.getContentDescription())
                     && (cls.equals("android.widget.ImageButton") || cls.equals("android.widget.ImageView"));
-                if(known)icons.add(new Group(nav,"button",bounds,false,new ClickTarget(clicks++,nav,cls,bounds,resource)));
+                if(known)icons.add(new Group(nav,"button",bounds,false,new ClickTarget(clicks++,nav,cls,bounds,resource,state)));
                 else icons.add(new Group("Unlabeled icon","icon",bounds,false,null));
             }
             for (int i = 0; i < count && unsafe == null && visited <= 500; i++) {
@@ -497,7 +498,8 @@ final class ScreenCapture {
                 if (chars + length > ScreenFrame.MAX_CHARS) break;
                 String id = "n" + (items.size() + 1);
                 String groupName = group.grouped ? "g" + (items.size() + 1) : "";
-                items.add(new ScreenFrame.Item(id, group.label, group.role, groupName, items.size()));
+                items.add(new ScreenFrame.Item(id, group.label, group.role, groupName, items.size(),
+                    group.click==null?"":group.click.state));
                 Rect r = group.rect;
                 ClickTarget click = group.click;
                 String targetLabel = click != null && !click.label.isEmpty() ? click.label : group.label;

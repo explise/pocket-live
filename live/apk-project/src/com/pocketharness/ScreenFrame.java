@@ -24,8 +24,16 @@ final class ScreenFrame {
         final String role;
         final String group;
         final int order;
+        final String state;
 
         Item(String id, String label, String role, String group, int order) {
+            this(id,label,role,group,order,"");
+        }
+
+        Item(String id, String label, String role, String group, int order, String state) {
+            if(state==null || !state.matches("(?:selected(?: (?:checked|unchecked))?(?: partial)?|(?:checked|unchecked)(?: partial)?|partial)?"))
+                throw new IllegalArgumentException("state");
+            this.state=state.trim();
             if (id == null || label == null || role == null || group == null) throw new IllegalArgumentException("item");
             if (!id.matches("n[1-9][0-9]?")) throw new IllegalArgumentException("id");
             if (label.isEmpty() || label.codePointCount(0,label.length()) > MAX_LABEL) throw new IllegalArgumentException("label");
@@ -44,7 +52,7 @@ final class ScreenFrame {
         }
 
         String semanticKey() {
-            return id + "\t" + role + "\t" + group + "\t" + label;
+            return id + "\t" + role + "\t" + group + "\t" + label + (state.isEmpty()?"":"\t"+state);
         }
     }
 
@@ -98,6 +106,7 @@ final class ScreenFrame {
             row.put("label", item.label);
             row.put("group", item.group);
             row.put("order", item.order);
+            if(!item.state.isEmpty())row.put("state",item.state);
             rows.add(row);
         }
         return VisualJson.write(rows);
