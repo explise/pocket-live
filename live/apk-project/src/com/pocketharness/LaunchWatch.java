@@ -61,6 +61,14 @@ final class LaunchWatch {
         });
     }
 
+    static String label(Context context,String pkg,String fallback){
+        android.content.pm.PackageManager pm=context.getPackageManager();
+        try{
+            String title=pm.getApplicationLabel(pm.getApplicationInfo(pkg,0)).toString().trim();
+            if(!title.isEmpty() && title.length()<=60 && !title.contains("\n"))return title;
+        }catch(Exception unavailable){}
+        return fallback;
+    }
     static String open(Context c,Intent intent,String name){
         HarnessService service=HarnessService.current();
         ComponentName target=intent.resolveActivity(c.getPackageManager());
@@ -69,7 +77,7 @@ final class LaunchWatch {
         if(service==null || target==null || "android".equals(target.getPackageName()))
             return "Requested "+name+". Check the destination.";
         new LaunchWatch(service,target.getPackageName(),origin,result->
-            Toast.makeText(service,LaunchState.message(result,name),Toast.LENGTH_SHORT).show());
+            Toast.makeText(service,LaunchState.message(result,label(c,target.getPackageName(),name)),Toast.LENGTH_SHORT).show());
         return "Requested "+name+".";
     }
 }

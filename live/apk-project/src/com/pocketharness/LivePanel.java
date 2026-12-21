@@ -2927,11 +2927,12 @@ final class LivePanel implements AppAgent.ResultOwner {
         if(pkg!=null && pending.isEmpty()){
             boolean voice=handsFree();
             if(voice)expectVoiceApp(pkg);
+            String label=LaunchWatch.label(service,pkg,a.substring(5));
             new LaunchWatch(service,pkg,target,result->{
                 if(!rules.current(next) || HarnessService.live!=this)return;
-                if(result!=LaunchState.Result.READY){idle(LaunchState.message(result,a.substring(5)));return;}
+                if(result!=LaunchState.Result.READY){idle(LaunchState.message(result,label));return;}
                 if(voice)awaitVoiceApp(next,0);
-                else completed(LaunchState.message(result,a.substring(5)));
+                else completed(LaunchState.message(result,label));
             });
             return;
         }

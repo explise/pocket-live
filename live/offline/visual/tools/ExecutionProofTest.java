@@ -11,6 +11,10 @@ public final class ExecutionProofTest {
 
     public static void main(String[] args) {
         java.util.List<String> ready=java.util.Arrays.asList("Contacts","Add contact");
+        assert LaunchState.match("Contacts","my contacts")==1;
+        assert LaunchState.match("My Files","my files")>LaunchState.match("Files","my files");
+        assert LaunchState.match("Contacts","my contact")==0;
+        assert LaunchState.match("Contacts","my contacts and mail")==0;
         LaunchState state=new LaunchState("people","home / 1");
         assert state.observe("people / 2",ready,false,true,false)==LaunchState.Result.CHECKING;
         assert state.observe("people / 2",ready,false,true,false)==LaunchState.Result.READY;

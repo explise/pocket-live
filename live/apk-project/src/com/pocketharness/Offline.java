@@ -91,13 +91,16 @@ final class Offline {
             if(role!=null && !role.activityInfo.packageName.equals("android") &&
                 pm.getLaunchIntentForPackage(role.activityInfo.packageName)!=null)return role.activityInfo.packageName;
         }
+        int best=0;
+        boolean clash=false;
         for(ResolveInfo ri:pm.queryIntentActivities(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),0)){
             String label=String.valueOf(ri.loadLabel(pm)).trim();
-            if(!label.replace(" ","").equalsIgnoreCase(name.replace(" ",""))) continue;
+            int score=LaunchState.match(label,name);
+            if(score==0 || score<best)continue;
             String pkg=ri.activityInfo.packageName;
-            if(result!=null && !pkg.equals(result)) return null;
-            result=pkg;
+            if(score==best){if(!pkg.equals(result))clash=true;continue;}
+            result=pkg;best=score;clash=false;
         }
-        return result;
+        return clash?null:result;
     }
 }

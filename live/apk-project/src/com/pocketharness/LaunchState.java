@@ -32,6 +32,14 @@ final class LaunchState {
         return expired?Result.UNVERIFIED:Result.CHECKING;
     }
 
+    // Prefer actual app names such as "My Files" over a possessive prefix.
+    static int match(String label,String request){
+        String name=label.trim().replace(" ","");
+        if(name.isEmpty())return 0;
+        if(name.equalsIgnoreCase(request.replace(" ","")))return 2;
+        if(request.startsWith("my ") && name.equalsIgnoreCase(request.substring(3).replace(" ","")))return 1;
+        return 0;
+    }
     static String message(Result state,String app){
         switch(state){
             case SETUP:return app+" needs setup.";
