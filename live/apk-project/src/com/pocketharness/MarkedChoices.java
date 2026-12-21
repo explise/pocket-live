@@ -33,21 +33,37 @@ final class MarkedChoices extends ScrollView {
         ImageButton cancel=s.icon(R.drawable.ic_stop_live,"Cancel choice",false);
         cancel.setColorFilter(0xffd6d4df);cancel.setOnClickListener(v->close.run());head.addView(cancel);
         content.addView(head);
-        for(int i=0;i<count;i++){
-            int index=i;
-            LinearLayout line=new LinearLayout(c);line.setGravity(Gravity.CENTER_VERTICAL);
-            line.setPadding(s.dp(12),s.dp(10),s.dp(13),s.dp(10));
-            line.setMinimumHeight(s.dp(54));
-            line.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44a4f3dc),s.surface(0xff363440,17),null));
-            line.addView(badge(s,i),s.dp(30),s.dp(30));
-            TextView label=s.label(rows.get(i).label,16,0xfff7f6fa);
-            label.setTypeface(s.font(true));label.setPadding(s.dp(12),0,0,0);
-            line.addView(label,new LinearLayout.LayoutParams(0,-2,1));
-            line.setContentDescription("Option "+(i+1)+", "+rows.get(i).label);
-            line.setFocusable(true);line.setOnClickListener(v->choose.select(index));
-            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
-            lp.topMargin=s.dp(6);content.addView(line,lp);
-        }
+        for(int i=0;i<count;i++)addOption(content,s,i,rows.get(i).label);
+    }
+
+    MarkedChoices(Context c,LiveStyle s,QuestionChoices question,FlowCard.Choice pick){
+        super(c);
+        choose=pick;count=2;voice=null;
+        LinearLayout content=new LinearLayout(c);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(s.dp(8),s.dp(2),s.dp(8),s.dp(8));
+        addView(content,new ScrollView.LayoutParams(-1,-2));
+        title=s.label(question.prompt,17,0xfffafafa);
+        title.setTypeface(s.font(true));
+        title.setPadding(s.dp(6),0,s.dp(6),s.dp(5));
+        title.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        content.addView(title);
+        for(int i=0;i<count;i++)addOption(content,s,i,question.label(i));
+    }
+
+    private void addOption(LinearLayout content,LiveStyle s,int i,String name){
+        LinearLayout line=new LinearLayout(getContext());line.setGravity(Gravity.CENTER_VERTICAL);
+        line.setPadding(s.dp(12),s.dp(10),s.dp(13),s.dp(10));
+        line.setMinimumHeight(s.dp(54));
+        line.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44a4f3dc),s.surface(0xff363440,17),null));
+        line.addView(badge(s,i),s.dp(30),s.dp(30));
+        TextView label=s.label(name,16,0xfff7f6fa);
+        label.setTypeface(s.font(true));label.setPadding(s.dp(12),0,0,0);
+        line.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+        line.setContentDescription("Option "+(i+1)+", "+name);
+        line.setFocusable(true);line.setOnClickListener(v->choose.select(i));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
+        lp.topMargin=s.dp(6);content.addView(line,lp);
     }
     static TextView badge(LiveStyle s,int i){
         TextView b=s.label(Integer.toString(i+1),16,0xff10372f);
@@ -57,6 +73,7 @@ final class MarkedChoices extends ScrollView {
         return b;
     }
     void listening(boolean active){
+        if(voice==null)return;
         title.setText(active?"Say a number":"Which one?");
         voice.setImageResource(active?R.drawable.ic_finish_voice:R.drawable.ic_mic);
         voice.setContentDescription(active?"Finish speaking":"Say a number");

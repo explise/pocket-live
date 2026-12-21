@@ -190,6 +190,7 @@ final class LivePanel implements AppAgent.ResultOwner {
         }catch(RuntimeException e){stopVoice();panel.listening(false);}
     }
     private void clearReply(){
+        clearQuestionRows();
         stopCue();
         if(turn!=null){turn=null;stopVoice();}
         if(marked!=null){marker.clear();stopVoice();marked=null;ordinalWords="";}
@@ -739,7 +740,7 @@ final class LivePanel implements AppAgent.ResultOwner {
             card.setScaleX(.88f);
             card.animate().scaleX(1f).setDuration(180).setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
         }
-        int reserved=replyView!=null?410:taskProgress!=null?300:message.getVisibility()==View.VISIBLE?300:170;
+        int reserved=replyView!=null || questionRows!=null?410:taskProgress!=null?300:message.getVisibility()==View.VISIBLE?300:170;
         int maxY=service.getResources().getDisplayMetrics().heightPixels-dp(reserved);
         lp.y=editing?dp(10):Math.max(dp(4),Math.min(restingY,maxY));
         if(replyView instanceof ChatCard && !placedByHand){
@@ -1110,6 +1111,7 @@ final class LivePanel implements AppAgent.ResultOwner {
         begin(text,spoken,submitted);
     }
     private void working(String phase) {
+        clearQuestionRows();
         pulse.mode(LivePulse.Mode.WORK);
         compact=false;
         headline.setText(goal);
@@ -1177,37 +1179,34 @@ final class LivePanel implements AppAgent.ResultOwner {
     private AppAgent appAgent;
     private int questionTurn;
     private boolean answering(){return appAgent!=null && appAgent.waiting();}
+    private MarkedChoices questionRows;
+    private void clearQuestionRows(){
+        if(questionRows==null)return;
+        card.removeView(questionRows);
+        questionRows=null;
+        if(taskProgress!=null)taskProgress.setVisibility(View.VISIBLE);
+    }
     void showQuestion(boolean focus,String note){
         if(!answering())return;
+        clearQuestionRows();
         compose(focus,note);
         AppAgent owner=appAgent;
         QuestionChoices choices=owner.choices();
         if(choices==null || !choices.line.equals(owner.question())){
             message.setText(owner.question());
+            message.scrollTo(0,0);
+            message.setVisibility(View.VISIBLE);
         }else{
             AgentSession.Ticket ticket=agentSession.ticket();
-            android.text.SpannableString line=new android.text.SpannableString(choices.line);
-            for(int i=0;i<2;i++){
-                final String answer=i==0?"first":"second";
-                line.setSpan(new android.text.style.ClickableSpan(){
-                    @Override public void updateDrawState(android.text.TextPaint paint){
-                        paint.setColor(0xffa5efdd);
-                        paint.setUnderlineText(true);
-                    }
-                    @Override public void onClick(View ignored){
-                        if(owner!=appAgent || !answering() || !agentSession.current(ticket)
-                                || owner.choices()!=choices || !owner.sameSource() || !choices.claim())return;
-                        questionTurn++;stopLocalSpeech();stopVoice();defocus();fieldText("");
-                        owner.answer(answer,false);
-                    }
-                },i==0?choices.first:choices.second,i==0?choices.separator:line.length()-1,
-                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-            }
-            message.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
-            message.setText(line);
+            questionRows=new MarkedChoices(service,style,choices,index->{
+                if(owner!=appAgent || !answering() || !agentSession.current(ticket)
+                        || owner.choices()!=choices || !owner.sameSource() || !choices.claim())return;
+                questionTurn++;stopLocalSpeech();stopVoice();defocus();fieldText("");
+                owner.answer(index==0?"first":"second",false);
+            });
+            if(taskProgress!=null)taskProgress.setVisibility(View.GONE);
+            card.addView(questionRows,card.indexOfChild(row),new LinearLayout.LayoutParams(-1,-2));
         }
-        message.scrollTo(0,0);
-        message.setVisibility(View.VISIBLE);
         field.setHint(dictating?"Speak now…":"Your answer");
         row.removeView(stop);
         row.addView(cancel,0);
@@ -1245,10 +1244,7 @@ final class LivePanel implements AppAgent.ResultOwner {
     private int reset() {
         agentSession.end(agentSession.ticket(),AgentSession.State.CANCELLED);
         reviewTicket=null;
-        if(message.getMovementMethod() instanceof android.text.method.LinkMovementMethod){
-            message.setText("");
-            message.setMovementMethod(new android.text.method.ScrollingMovementMethod());
-        }
+        clearQuestionRows();
         listScan=null;
         pulse.mode(LivePulse.Mode.OFF);
         if(appAgent!=null){

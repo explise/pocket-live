@@ -319,7 +319,9 @@ def run_to_review(goal, query, answer=None, clarify=False, spoken_answer=False, 
             return current, panel, label
         if clarify and not answered and "Which record should I use" in panel:
             choices = store["choices"]
-            if ("1. " + choices[0] + " or 2. " + choices[1] + "?") not in panel:
+            rows = " | ".join("Option " + str(i) + ", " + label + " | " + str(i) + " | " + label
+                              for i, label in enumerate(choices, 1))
+            if rows not in panel:
                 raise RuntimeError("Missing numbered options on review question: " + panel)
             if invalidation or reorder:
                 change = invalidation or "reverse"
