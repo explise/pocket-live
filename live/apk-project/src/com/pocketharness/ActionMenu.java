@@ -38,6 +38,17 @@ final class ActionMenu {
         }
     }
 
+    // Only automatic recovery needs this stricter check. A model may choose
+    // explicit back to exit a dead end after seeing the actual screen.
+    boolean canAutoBack(ScreenBinding screen) {
+        if (!tools.contains("back") || tools.contains("finish")) return false;
+        for (ScreenBinding.Anchor a : screen.anchors) {
+            if (a.itemRole.matches("search|switch") || AgentStep.risky(a.itemLabel)
+                    || (a.clickable && AgentStep.risky(a.targetLabel))) return false;
+        }
+        return true;
+    }
+
     boolean deadEnd(AgentTrace trace) {
         return tools.contains("back") && targets.isEmpty() && directions.isEmpty()
             && !tools.contains("finish") && trace.waitedWithoutChange();

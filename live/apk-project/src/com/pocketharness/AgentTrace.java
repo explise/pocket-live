@@ -12,9 +12,12 @@ final class AgentTrace {
     private final Map<String,Integer> repeatTaps=new HashMap<>();
     private final Deque<String> recent=new ArrayDeque<>();
     private String pending="";
-    private int failures,depth;
+    private int failures;
+    private final Deque<String> path=new ArrayDeque<>();
+    private final Set<String> explored=new HashSet<>();
+    private String pendingKey="";
     private boolean pendingTap;
-    boolean canBack(){return depth>0;}
+    boolean canBack(){return !path.isEmpty();}
     boolean waitedWithoutChange(){return !recent.isEmpty() && recent.getLast().equals("wait → unchanged");}
     void clarified(){failures=0;pending="";add("User clarified the goal. Recheck available items.");}
     boolean stalled(){return failures>=3;}
@@ -28,14 +31,14 @@ final class AgentTrace {
         if(screen==null || id==null)return false;
         AgentStep tap=new AgentStep("tap",id,"");
         Integer attempts=repeatTaps.get(repeatKey(tap,screen));
-        return usedOnScreen.contains(exactKey(tap,screen)) || (attempts!=null && attempts>=MAX_TAP_REPEATS);
+        return explored.contains(exactKey(tap,screen)) || usedOnScreen.contains(exactKey(tap,screen)) || (attempts!=null && attempts>=MAX_TAP_REPEATS);
     }
     boolean reserve(AgentStep step,ScreenBinding screen){
         if(step==null || step.tool==null) return false;
         if(step.tool.equals("wait")) return true;
         if(screen==null) return false;
         String exact=exactKey(step,screen);
-        if(usedOnScreen.contains(exact)) return false;
+        if(explored.contains(exact) || usedOnScreen.contains(exact)) return false;
         if(step.tool.equals("tap")){
             String repeat=repeatKey(step,screen);
             int count=repeatTaps.containsKey(repeat)?repeatTaps.get(repeat):0;
@@ -53,14 +56,15 @@ final class AgentTrace {
             rejected(description+" failed");
             return;
         }
-        if(step.tool.equals("back"))depth=Math.max(0,depth-1);
+        if(step.tool.equals("back") && canBack())explored.add(path.pop());
         pendingTap=step.tool.equals("tap");
+        pendingKey=pendingTap?exactKey(step,screen):"";
         pending=description.trim();
     }
     void observed(boolean changed){
         if(pending.isEmpty())return;
         if(changed){
-            if(pendingTap)depth++;
+            if(pendingTap)path.push(pendingKey);
             failures=0;
             add(pending+" → screen changed");
             // A new observation gets a fresh local control cache. The global

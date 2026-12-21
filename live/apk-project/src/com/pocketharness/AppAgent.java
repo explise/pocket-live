@@ -227,7 +227,7 @@ final class AppAgent {
         ScreenBinding screen=snapshot.binding;
         JSONObject input=VisualGateway.input(goal.request,snapshot.frame,null,null,"[]");
         ActionMenu menu=new ActionMenu(goal,screen,trace);
-        if(!goal.media && menu.deadEnd(trace))return new AgentStep("back","","");
+        if(!goal.media && menu.deadEnd(trace) && menu.canAutoBack(screen))return new AgentStep("back","","");
         input.put("tools",new org.json.JSONArray(menu.tools));
         if(!menu.directions.isEmpty())input.put("directions",new org.json.JSONArray(menu.directions));
         if(!goal.clarifications.context().isEmpty())
@@ -257,14 +257,8 @@ final class AppAgent {
         AgentStep step=result.action;
         if(step==null)return null;
         plan=result.plan;
-        if(step.tool.equals("stop") && trace.canBack() && !goal.media){
-            // Recover only inside the task's own navigation stack, never from a
-            // sensitive dialog or a form. A new snapshot still has to validate.
-            boolean readOnly=true;
-            for(ScreenBinding.Anchor a:screen.anchors)
-                if(a.itemRole.equals("search") || AgentStep.risky(a.itemLabel))readOnly=false;
-            if(readOnly)return new AgentStep("back","","");
-        }
+        if(step.tool.equals("stop") && !goal.media && menu.canAutoBack(screen))
+            return new AgentStep("back","","");
         return step;
     }
 
