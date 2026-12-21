@@ -2076,7 +2076,9 @@ final class LivePanel implements AppAgent.ResultOwner {
                 // A rejected or interrupted binder call can still take effect.
                 // Record the attempt and require observable evidence before finishing.
                 switchStep.record();
-                pressed=switchStep.attempted;deadline=now+5200;progress();later(300);return;
+                pressed=switchStep.attempted;
+                deadline=SystemClock.elapsedRealtime()+(pressed?goalState.verifyMillis():5500);
+                progress();later(300);return;
             }
             finish(false,switchStep.attempted?"I couldn’t verify "+goalState.label+". I won’t tap it again.":
                 "I couldn’t identify one "+goalState.label+" switch.");

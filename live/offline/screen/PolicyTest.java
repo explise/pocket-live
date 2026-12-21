@@ -74,6 +74,8 @@ public class PolicyTest {
         assert SwitchGoal.arrivalDeadline(5400,5500,true)==5500;
         assert SwitchGoal.arrivalDeadline(5501,5500,false)==5500;
         SwitchGoal bluetooth=SwitchGoal.parse("turn bluetooth on");
+        assert bluetooth.verifyMillis()>SwitchGoal.parse("turn wifi off").verifyMillis();
+        assert bluetooth.verifyMillis()<=15000;
         assert bluetooth.link("Connection preferences","Bluetooth, Android Auto");
         assert bluetooth.link("Connected devices","");
         assert bluetooth.link("Connection preferences","");

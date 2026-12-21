@@ -33,6 +33,8 @@ final class SwitchGoal {
         if(entered || now>=deadline)return deadline;
         return Math.max(deadline,now+4500);
     }
+    // A radio can remain disabled while its adapter initializes. Wait without retrying the press.
+    long verifyMillis(){return wifi()?8500:14000;}
     String state(){return on?"on":"off";}
     String reverse(){return "Turn "+label+(on?" off":" on");}
     boolean wifi(){return label.equals("Wi-Fi");}
