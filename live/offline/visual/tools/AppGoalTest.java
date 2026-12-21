@@ -90,6 +90,23 @@ public final class AppGoalTest {
         assert !fallback.canBack();
         assert !fallback.reserve(step,home) && !new ActionMenu(goal,home,fallback).permits(step);
         assert fallback.reserve(step,branch);
+        for(boolean swap:new boolean[]{false,true}){
+            AgentTrace trial=new AgentTrace();
+            ScreenBinding parent=swap?screen("Billing","Returns"):screen("Returns","Billing");
+            AgentStep wrong=new AgentStep("tap",swap?"n1":"n2","");
+            trial.executed(wrong,parent,true);
+            trial.observed(true);
+            assert trial.parentOptions().equals(Arrays.asList("Billing","Returns"));
+            ScreenBinding editor=new ScreenBinding("t","go",1,"example / 1","editor",1,100,branch.anchors,false,false,false,true);
+            assert !new ActionMenu(goal,editor,trial).permits(back);
+            trial.executed(back,branch,true);
+            trial.observed(true);
+            ScreenBinding shuffled=swap?screen("Returns","Billing"):screen("Billing","Returns");
+            ActionMenu next=new ActionMenu(goal,shuffled,trial);
+            assert !next.targets.containsKey(swap?"n2":"n1");
+            assert next.targets.containsKey(swap?"n1":"n2");
+            assert !next.tools.contains("back");
+        }
         AgentTrace idle=new AgentTrace();
         idle.executed(new AgentStep("wait","",""),list,true);
         idle.observed(false);

@@ -68,6 +68,14 @@ final class ScreenBinding {
 
     ScreenBinding(String turnId, String provider, long consentRevision, String window, String digest,
                   long capturedAt, long expiresAt, List<Anchor> anchors, boolean imageSafe, boolean scrollUp, boolean scrollDown) {
+        this(turnId,provider,consentRevision,window,digest,capturedAt,expiresAt,anchors,imageSafe,scrollUp,scrollDown,false);
+    }
+
+    final boolean hasEditor;
+    ScreenBinding(String turnId, String provider, long consentRevision, String window, String digest,
+                  long capturedAt, long expiresAt, List<Anchor> anchors, boolean imageSafe, boolean scrollUp,
+                  boolean scrollDown, boolean hasEditor) {
+        this.hasEditor=hasEditor;
         this.scrollUp=scrollUp;
         this.scrollDown=scrollDown;
         this.imageSafe = imageSafe;

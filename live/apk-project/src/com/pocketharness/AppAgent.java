@@ -244,6 +244,8 @@ final class AppAgent {
         ActionMenu menu=new ActionMenu(goal,screen,trace);
         if(!goal.media && menu.deadEnd(trace) && menu.canAutoBack(screen))return new AgentStep("back","","");
         input.put("tools",new org.json.JSONArray(menu.tools));
+        if(!trace.parentOptions().isEmpty())
+            input.put("parentOptions",new org.json.JSONArray(trace.parentOptions()));
         if(!menu.directions.isEmpty())input.put("directions",new org.json.JSONArray(menu.directions));
         if(!goal.clarifications.context().isEmpty())
             input.put("clarifications",new org.json.JSONArray(goal.clarifications.context()));
@@ -351,7 +353,7 @@ final class AppAgent {
                 case "wait":dispatched=true;break;
                 case "back":
                     panel.sessionWorking(goal.request,"Going back");
-                    dispatched=trace.canBack() && HarnessService.globalBack();
+                    dispatched=trace.canBack() && !screen.hasEditor && HarnessService.globalBack();
                     break;
                 case "search_app":
                     if(!goal.media || Hybrid.sensitive(step.text))break;

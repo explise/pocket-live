@@ -16,7 +16,7 @@ final class ActionMenu {
         if (screen.scrollUp) scroll.add("up");
         if (screen.scrollDown) scroll.add("down");
         if (!scroll.isEmpty()) names.add("scroll");
-        if (trace.canBack()) names.add("back");
+        if (trace.canBack() && !screen.hasEditor) names.add("back");
         if (goal.media && !goal.searched) names.add("search_app");
         for (ScreenBinding.Anchor a : screen.anchors) {
             if (AgentStep.tappable(goal, a) && !trace.triedTap(screen, a.id)) ids.put(a.id, "tap");

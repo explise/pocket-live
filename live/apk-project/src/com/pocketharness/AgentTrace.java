@@ -13,11 +13,40 @@ final class AgentTrace {
     private final Deque<String> recent=new ArrayDeque<>();
     private String pending="";
     private int failures;
-    private final Deque<String> path=new ArrayDeque<>();
+    private static class Branch {
+        final String exact,label;
+        final List<String> siblings;
+        Branch(String exact, String label, List<String> siblings){
+            this.exact=exact;this.label=label;this.siblings=siblings;
+        }
+    }
+    private final Deque<Branch> path=new ArrayDeque<>();
+    private final List<Branch> abandoned=new ArrayList<>();
+    private boolean returning;
+    private Branch pendingBranch;
+    private static List<String> menu(ScreenBinding screen){
+        List<String> labels=new ArrayList<>();
+        for(ScreenBinding.Anchor a:screen.anchors)
+            if(a.clickable && !AgentStep.risky(a.itemLabel) && !AgentStep.risky(a.targetLabel))
+                labels.add(a.itemLabel);
+        Collections.sort(labels);
+        return labels;
+    }
+    List<String> parentOptions(){
+        return path.isEmpty()?Collections.emptyList():path.peek().siblings;
+    }
+    private boolean abandoned(ScreenBinding screen,String id){
+        ScreenBinding.Anchor a=screen.anchor(id);
+        if(a==null)return false;
+        for(Branch b:abandoned)
+            if(b.label.equals(a.itemLabel) && Collections.frequency(b.siblings,b.label)==1 &&
+                b.siblings.equals(menu(screen)))return true;
+        return false;
+    }
     private final Set<String> explored=new HashSet<>();
-    private String pendingKey="";
+
     private boolean pendingTap;
-    boolean canBack(){return !path.isEmpty();}
+    boolean canBack(){return !path.isEmpty() && !returning;}
     boolean waitedWithoutChange(){return !recent.isEmpty() && recent.getLast().equals("wait → unchanged");}
     void clarified(){failures=0;pending="";add("User clarified the goal. Recheck available items.");}
     boolean stalled(){return failures>=3;}
@@ -31,7 +60,7 @@ final class AgentTrace {
         if(screen==null || id==null)return false;
         AgentStep tap=new AgentStep("tap",id,"");
         Integer attempts=repeatTaps.get(repeatKey(tap,screen));
-        return explored.contains(exactKey(tap,screen)) || usedOnScreen.contains(exactKey(tap,screen)) || (attempts!=null && attempts>=MAX_TAP_REPEATS);
+        return abandoned(screen,id) || explored.contains(exactKey(tap,screen)) || usedOnScreen.contains(exactKey(tap,screen)) || (attempts!=null && attempts>=MAX_TAP_REPEATS);
     }
     boolean reserve(AgentStep step,ScreenBinding screen){
         if(step==null || step.tool==null) return false;
@@ -40,6 +69,7 @@ final class AgentTrace {
         String exact=exactKey(step,screen);
         if(explored.contains(exact) || usedOnScreen.contains(exact)) return false;
         if(step.tool.equals("tap")){
+            if(abandoned(screen,step.id))return false;
             String repeat=repeatKey(step,screen);
             int count=repeatTaps.containsKey(repeat)?repeatTaps.get(repeat):0;
             if(count>=MAX_TAP_REPEATS) return false;
@@ -56,15 +86,24 @@ final class AgentTrace {
             rejected(description+" failed");
             return;
         }
-        if(step.tool.equals("back") && canBack())explored.add(path.pop());
+        if(step.tool.equals("back") && canBack()){
+            Branch left=path.pop();
+            explored.add(left.exact);
+            abandoned.add(left);
+            returning=true;
+        }
         pendingTap=step.tool.equals("tap");
-        pendingKey=pendingTap?exactKey(step,screen):"";
+        if(pendingTap){
+            ScreenBinding.Anchor selected=screen.anchor(step.id);
+            pendingBranch=new Branch(exactKey(step,screen),selected==null?"":selected.itemLabel,menu(screen));
+        }
         pending=description.trim();
     }
     void observed(boolean changed){
         if(pending.isEmpty())return;
         if(changed){
-            if(pendingTap)path.push(pendingKey);
+            if(pendingTap)path.push(pendingBranch);
+            returning=false;
             failures=0;
             add(pending+" → screen changed");
             // A new observation gets a fresh local control cache. The global

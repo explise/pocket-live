@@ -512,7 +512,7 @@ final class ScreenCapture {
             try {
                 ScreenFrame frame = new ScreenFrame(turnId, provider, consentRevision, window, items, now);
                 ScreenBinding binding = new ScreenBinding(turnId, provider, consentRevision, window, frame.digest,
-                    now, now + ScreenBinding.TTL_MS, anchors, imageSafe, scrollUp, scrollDown);
+                    now, now + ScreenBinding.TTL_MS, anchors, imageSafe, scrollUp, scrollDown, editableCount>0);
                 return new Capture(frame, binding, null);
             } catch (IllegalArgumentException invalid) {
                 return fail("bounded");
