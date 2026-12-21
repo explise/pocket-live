@@ -70,6 +70,9 @@ public class PolicyTest {
         radios.resolvedNext="com.android.settings";
         assert radios.unavailable().contains("Wi-Fi settings unavailable");
         assert ScreenGoal.parse("Turn on Wi-Fi, then open Clock").unavailable().contains("Clock");
+        assert SwitchGoal.arrivalDeadline(4800,5500,false)==9300;
+        assert SwitchGoal.arrivalDeadline(5400,5500,true)==5500;
+        assert SwitchGoal.arrivalDeadline(5501,5500,false)==5500;
         SwitchGoal bluetooth=SwitchGoal.parse("turn bluetooth on");
         assert bluetooth.link("Connection preferences","Bluetooth, Android Auto");
         assert bluetooth.link("Connected devices","");

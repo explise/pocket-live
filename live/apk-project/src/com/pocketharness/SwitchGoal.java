@@ -28,6 +28,11 @@ final class SwitchGoal {
     static boolean used(boolean toggle, boolean pressed, boolean seen, int count){
         return toggle?pressed:seen || count>=3;
     }
+    // A slow first activity launch must not consume the entire observation budget.
+    static long arrivalDeadline(long now,long deadline,boolean entered){
+        if(entered || now>=deadline)return deadline;
+        return Math.max(deadline,now+4500);
+    }
     String state(){return on?"on":"off";}
     String reverse(){return "Turn "+label+(on?" off":" on");}
     boolean wifi(){return label.equals("Wi-Fi");}

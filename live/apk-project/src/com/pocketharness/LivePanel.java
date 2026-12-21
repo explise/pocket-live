@@ -1934,11 +1934,12 @@ final class LivePanel implements AppAgent.ResultOwner {
                 }
                 finish(false,"Return to "+task.app+" to continue.");return;
             }
+            if(switchStep!=null)deadline=SwitchGoal.arrivalDeadline(SystemClock.elapsedRealtime(),deadline,entered);
             entered=true;
             int at=step;
             READS.execute(()->{
                 AccessibleScreen screen=new AccessibleScreen(w);
-                AccessibilityNodeInfo root=service.getRootInActiveWindow();
+                AccessibilityNodeInfo root=switchStep==null?service.getRootInActiveWindow():ScreenCapture.rootFor(service,w);
                 try{
                     if(root!=null && w.equals(root.getPackageName()+" / "+root.getWindowId()))screen.read(root,0);
                 }catch(RuntimeException stale){screen=new AccessibleScreen(w);}
