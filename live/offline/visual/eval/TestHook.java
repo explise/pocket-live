@@ -143,6 +143,31 @@ public final class TestHook extends BroadcastReceiver {
                     pending.finish();
                     return;
                 }
+                case "bar_session": {
+                    // Run on the bound service. Starting instrumentation force-stops it.
+                    if (!android.os.Build.HARDWARE.matches("ranchu|goldfish") || HarnessService.current()==null) {
+                        pending.finish();
+                        return;
+                    }
+                    try {
+                        HarnessService.startLive();
+                        LivePanel panel=HarnessService.live;
+                        AgentSession session=panel.agentSession;
+                        AppGoal goal=AppGoal.route("Open Fixture Video and find Aurora",true);
+                        panel.pursue(goal,false,System.nanoTime());
+                        AgentSession.Ticket ticket=session.ticket();
+                        boolean started=ticket!=null && session.state()==AgentSession.State.RUNNING
+                            && goal.request.equals(session.goal());
+                        HarnessService.stopLive();
+                        boolean ended=!session.current(ticket) && session.state()==AgentSession.State.CLOSED
+                            && session.goal().isEmpty();
+                        append(app,event("bar_session").put("started",started).put("ended",ended));
+                    } finally {
+                        HarnessService.stopLive();
+                        pending.finish();
+                    }
+                    return;
+                }
                 case "start": {
                     ui.post(() -> {
                         try {

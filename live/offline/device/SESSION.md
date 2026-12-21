@@ -20,8 +20,4 @@ Beginning a new request in any active state replaces the previous ticket and cle
 ## Verification
 
 From live, run `bash offline/check.sh` for the Java lifecycle cases.
-On the PocketLiveQA emulator with Fixture Video, offline mode, accessibility enabled and the test APK installed, run
-
-```sh
-adb -s emulator-5586 shell am instrument -w -e pace barSession com.pocketharness.offlinecheck/com.pocketharness.live.OfflineCheck
-```
+Run `bash offline/device/video/session.sh` on the disposable PocketLiveQA emulator after the video replay. This exercises the actual bar inside the isolated harness. The Android instrumentation runner would force-stop the service under test.

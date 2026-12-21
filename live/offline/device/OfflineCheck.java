@@ -1158,31 +1158,6 @@ public class OfflineCheck extends Instrumentation {
         if(panel.voiceActivity!=null || panel.wantsVoice() || session.active())
             throw new AssertionError("Late callback reopened "+phase);
     }
-    private void barSession(Bundle checks){
-        if(!Build.HARDWARE.matches("ranchu|goldfish") || Hybrid.enabled(getTargetContext()))
-            throw new IllegalStateException("Use an offline disposable emulator");
-        for(int i=0;i<100 && HarnessService.current()==null;i++){waitForIdleSync();SystemClock.sleep(125);}
-        // Stop synchronously before any observation can run against the fixture.
-        runOnMainSync(()->{
-            HarnessService.startLive();
-            LivePanel panel=HarnessService.live;
-            if(panel==null)throw new AssertionError("Missing Live panel");
-            AgentSession session=panel.agentSession;
-            AgentSession.Ticket ticket;
-            try{
-                if(session.state()!=AgentSession.State.IDLE)throw new AssertionError("Already running");
-                AppGoal task=AppGoal.route("Open Fixture Video and find Aurora",true);
-                panel.pursue(task,false,System.nanoTime());
-                ticket=session.ticket();
-                if(ticket==null || session.state()!=AgentSession.State.RUNNING || !task.request.equals(session.goal()))
-                    throw new AssertionError("Task did not start. Check Fixture Video installation.");
-            }finally{HarnessService.stopLive();}
-            if(session.current(ticket) || session.state()!=AgentSession.State.CLOSED || !session.goal().isEmpty())
-                throw new AssertionError("Task survived bar teardown");
-        });
-        checks.putBoolean("barSession",true);
-    }
-
     private void voiceLoop(Bundle checks)throws Exception{
         if(!Build.HARDWARE.matches("ranchu|goldfish"))throw new IllegalStateException("Disposable emulator required");
         for(int i=0;i<100 && HarnessService.current()==null;i++){waitForIdleSync();SystemClock.sleep(125);}
@@ -1271,7 +1246,6 @@ public class OfflineCheck extends Instrumentation {
         Bundle checks=new Bundle();
         try {
             if("voiceLoop".equals(pace) || "voicePause".equals(pace)){voiceLoop(checks);finish(Activity.RESULT_OK,checks);return;}
-            if("barSession".equals(pace)){barSession(checks);finish(Activity.RESULT_OK,checks);return;}
             if("memoryVault".equals(pace)){memoryVault(checks);finish(Activity.RESULT_OK,checks);return;}
             if("visual".equals(pace)){VisualCheck.run(this,checks);finish(Activity.RESULT_OK,checks);return;}
             Context ctx=getTargetContext();
@@ -1296,7 +1270,7 @@ public class OfflineCheck extends Instrumentation {
             try{GoGateway.unpack(envelope.replace("stop","length"));throw new AssertionError();}
             catch(org.json.JSONException expected){checks.putBoolean("truncationBlocked",true);}
             GoGateway cancelled=new GoGateway();cancelled.cancel();
-            try{cancelled.call(ctx,"","","");throw new AssertionError();}
+            try{cancelled.call(ctx,"","","",java.util.Collections.emptyList());throw new AssertionError();}
             catch(java.io.InterruptedIOException expected){checks.putBoolean("cancelledBeforeConnect",true);}
             if("interrupt".equals(pace) || "rooms".equals(pace) || "blind".equals(pace)){interruptTest(ctx,checks);finish(Activity.RESULT_OK,checks);return;}
             if("overlap".equals(pace)){overlapTest(ctx,checks);finish(Activity.RESULT_OK,checks);return;}
