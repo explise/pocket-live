@@ -27,7 +27,7 @@ final class SpokenPair {
             match=item;
         }
         if(match==null || choice.clickable!=match.clickable || !choice.itemRole.equals(match.itemRole)
-            || !choice.detail.equals(match.detail) || !choice.group.equals(match.group)
+            || !choice.detail.equals(match.detail) || choice.group.isEmpty()!=match.group.isEmpty()
             || !Objects.equals(choice.resource,match.resource) || !choice.targetRole.equals(match.targetRole)
             || !choice.targetLabel.equals(match.targetLabel))return null;
         ActionMenu menu=new ActionMenu(goal,fresh,trace);

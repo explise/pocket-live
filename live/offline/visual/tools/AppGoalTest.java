@@ -137,6 +137,12 @@ public final class AppGoalTest {
         assert spoken.select("third")==null;
         assert new SpokenPair(options.window,screen("Second","First").anchors).select("first")==null;
         assert spoken.resolve(second,screen("Today","Weekend"),goal,trace).id.equals("n2");
+        ScreenBinding.Anchor original=new ScreenBinding.Anchor("n1","Weekend","button","g1",0,0,300,80,"Weekend","Button",0,0,300,80,true,"");
+        ScreenBinding.Anchor moved=new ScreenBinding.Anchor("n2","Weekend","button","g2",0,90,300,170,"Weekend","Button",0,90,300,170,true,"");
+        SpokenPair grouped=new SpokenPair(options.window,Arrays.asList(original,item(2,"Today")));
+        ScreenBinding refreshed=new ScreenBinding("t","go",1,options.window,"d",1,100,Arrays.asList(item(1,"Today"),moved));
+        assert grouped.resolve(original,refreshed,goal,trace).id.equals("n2");
+        assert grouped.resolve(original,screen("Weekend","Today"),goal,trace)==null;
         assert spoken.resolve(second,screen("Today","Monday"),goal,trace)==null;
         assert spoken.resolve(second,screen("Weekend","Weekend"),goal,trace)==null;
         assert spoken.resolve(second,new ScreenBinding("t","go",1,"other / 1","d",1,100,options.anchors),goal,trace)==null;
