@@ -8,6 +8,8 @@ final class LocalTools {
         Class<? extends Activity> page;
         if(StatementAmounts.request(text)!=null)page=StatementActivity.class;
         else if(PhotoField.requested(text)!=null)page=PhotoActivity.class;
+        else if(text.matches("(?i).*\\b(calendar|free slot|free time|minutes? (?:today|tomorrow)|minutes? (?:between|from)|meet)\\b.*")
+            && (FreeSlot.parse(text)!=null || FreeSlot.guidance(text)!=null))page=AvailabilityActivity.class;
         else return false;
         try{
             c.startActivity(new Intent(c,page).putExtra("request",text)
