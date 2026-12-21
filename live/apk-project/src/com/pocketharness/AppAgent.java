@@ -37,6 +37,7 @@ final class AppAgent {
             SystemClock.elapsedRealtime(),route);
     }
     private final AgentTrace trace=new AgentTrace();
+    private final TaskHistory history=new TaskHistory();
     private boolean entered, wasSilent, spoken;
     private String question="", questionWindow="", pictureDigest="";
     private long deadline, remaining;
@@ -165,6 +166,12 @@ final class AppAgent {
         AgentSession.Ticket next=panel.agentSession.answer(ticket,text);
         if(next==null){finish(TurnTiming.Outcome.TIMEOUT,"Task expired.");return;}
         ticket=next;
+        if(options==null && goal.image==null){
+            int index=goal.clarifications.context().size();
+            String slot=TaskHistory.slot(question,text,index);
+            boolean correction=RecentTurns.correction(text);
+            history.answer(slot,text,correction,SystemClock.elapsedRealtime());
+        }
         choice=options==null?null:options.select(text);
         if(choice==null)options=null;
         question="";if(goal.image==null)questionWindow="";
@@ -250,6 +257,7 @@ final class AppAgent {
         }
         if(!changed && waits++<4){observe(250);return;}
         if(changed && !pendingTool.isEmpty())route.add(pendingTool);
+        if(!pendingTool.isEmpty())history.attempt(pendingTool,changed?"changed":"unchanged",!changed,SystemClock.elapsedRealtime());
         pendingTool="";
         if(changed && !destination.isEmpty()){
             for(ScreenBinding.Anchor a:screen.anchors){
@@ -280,6 +288,8 @@ final class AppAgent {
         }
     }
 
+    private static final class HistoryUnavailable extends Exception {}
+
     private AgentStep plan(ScreenCapture.Capture snapshot)throws Exception{
         ScreenBinding screen=snapshot.binding;
         JSONObject input=VisualGateway.input(goal.request,snapshot.frame,null,null,"[]");
@@ -298,7 +308,9 @@ final class AppAgent {
             String action=menu.targets.get(row.getString("id"));
             if(action!=null)row.put("can",action);
         }
-        input.put("app",goal.app).put("history",new org.json.JSONArray(trace.history()));
+        TaskHistory.Result compact=history.reduce(SystemClock.elapsedRealtime());
+        if(compact.status!=TaskHistory.Status.READY)throw new HistoryUnavailable();
+        input.put("app",goal.app).put("history",new org.json.JSONArray(compact.json));
         List<String> hint=panel.navigation.hint(pkg,provider.provider,provider.consentRevision,SystemClock.elapsedRealtime());
         if(!hint.isEmpty())input.put("previousRoute",new org.json.JSONArray(hint));
         if(prompt==null)prompt=GoGateway.read(service.getAssets().open("action.txt"),8000);
@@ -368,6 +380,8 @@ final class AppAgent {
                 timing.mark(TurnTiming.Phase.DECISION);
                 execute(step,fresh.binding,fresh.frame);
             });
+        }catch(HistoryUnavailable overflow){
+            deliver(expected,()->finish("Please restate the task with only the essential details."));
         }catch(VisualGateway.SourceChanged changed){retry(expected,"Screen moved. Observe it again.");}
         catch(java.net.SocketTimeoutException timeout){deliver(expected,()->finish(TurnTiming.Outcome.TIMEOUT,"I couldn’t verify the next step in "+goal.app+"."));}
         catch(VisualJson.Error malformed){retry(expected,"Use exactly one valid JSON tool call.");}
@@ -417,6 +431,7 @@ final class AppAgent {
                     AccessibilityNodeInfo root=ScreenCapture.rootFor(service,screen.window);
                     if(root==null && goal.image!=null){finish("The picture disappeared.");return;}
                     if(root==null){
+                        history.attempt(step.tool,"failed",true,SystemClock.elapsedRealtime());
                         trace.executed(step,screen,false);
                         deliver(ticket,()->observe(180));
                         return;
@@ -453,6 +468,7 @@ final class AppAgent {
         if(provider!=null && dispatched && !video && step.tool.equals("tap"))outgoingWindow=screen.window;
         previous=screen.digest;
         pendingTool=dispatched?step.tool:"";
+        if(!dispatched)history.attempt(step.tool,"failed",true,SystemClock.elapsedRealtime());
         trace.executed(step,screen,dispatched);
         if(provider==null)goal.record(step.tool.equals("search_app")?"search":step.tool.equals("scroll")?"scroll":step.id,screen,dispatched);
         if(step.tool.equals("search_app"))goal.searched=true;

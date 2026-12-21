@@ -29,15 +29,31 @@ final class Clarifications {
         replies.add(Collections.unmodifiableMap(pair));
         return true;
     }
-    List<Map<String,String>> context(){return new ArrayList<>(replies);}
+    // Preserve separate answers even when both refer to a city or a time.
+    // Only an explicit correction can retire an earlier answer in the same slot.
+    List<Map<String,String>> context(){
+        Map<String,Map<String,String>> active=new LinkedHashMap<>();
+        int index=0;
+        for(Map<String,String> pair:replies){
+            String answer=pair.get("answer");
+            String slot=TaskHistory.slot(pair.get("question"),answer,++index);
+            if(RecentTurns.correction(answer)){
+                String prior=null;
+                for(String key:active.keySet())if(key.startsWith(slot+"_"))prior=key;
+                if(prior!=null)active.remove(prior);
+            }
+            active.put(slot+"_"+index,pair);
+        }
+        return new ArrayList<>(active.values());
+    }
     boolean contains(String phrase){
-        for(Map<String,String> pair:replies)
+        for(Map<String,String> pair:context())
             if(pair.get("answer").toLowerCase(Locale.ROOT).contains(phrase.toLowerCase(Locale.ROOT)))return true;
         return false;
     }
     String terms(){
         StringBuilder result=new StringBuilder();
-        for(Map<String,String> pair:replies)result.append(' ').append(pair.get("answer"));
+        for(Map<String,String> pair:context())result.append(' ').append(pair.get("answer"));
         return result.toString();
     }
 }
