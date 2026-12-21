@@ -76,7 +76,8 @@ final class RecentTurns {
         String t=text.trim().replaceAll("\\s+"," ");
         if(commandLike(t))return false;
         if(t.matches("(?i)(?:what did you (?:find|open)|what is it|what does that mean|"
-                +"tell me (?:more )?about (?:it|that)|when does it (?:open|close))[.!?]?"))return true;
+                +"compare (?:it|this|that) (?:to|with) the (?:first|second|third|other|last) (?:one|option|result)|"
+                +"how (?:does (?:it|that)|do they) compare|tell me (?:more )?about (?:it|that)|when does it (?:open|close))[.!?]?"))return true;
         return t.matches("(?i)^(?:(?:and|but|why|how about|what about|tell me more|go on|elaborate|explain further|"
                 +"make (?:it|that)|shorter|longer|more detail|more details|which one|what do you mean|can you clarify|"
                 +"which do you mean|the (?:first|second|third|fourth|fifth|last|other) (?:one|option|choice|picture|image|photo)|"
