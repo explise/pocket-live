@@ -1743,13 +1743,48 @@ final class LivePanel implements AppAgent.ResultOwner {
         }
         int depth;
         String phase="";
-        Journey(int token,ScreenGoal task,String app){this.token=token;this.task=task;this.app=app;}
+        final FlowProgress flow;
+        boolean verifyOnly;
+        Journey(int token,ScreenGoal task,String app){
+            this.token=token;this.task=task;this.app=app;
+            flow=task.setting!=null && task.next!=null && task.next.launchOnly && task.verifiedPrefix.isEmpty()
+                ?new FlowProgress(task.setting,task.next.app):null;
+        }
+        void flowResult(String reason){
+            if(!current())return;
+            if(locked() || HarnessService.current()!=service){flow.cancel();idle("");return;}
+            boolean canResume=flow.pause();
+            deadline=SystemClock.elapsedRealtime()+30000;
+            render("Task progress",flow.remaining(),flow.summary()+(reason.isEmpty()?"":"\n"+reason),
+                Collections.singletonList(canResume?"Resume":"Done"),i->{
+                    if(!canResume || !flow.resume(!locked(),HarnessService.current()==service)){idle("");return;}
+                    // A new token invalidates every pending callback on this card.
+                    int fresh=reset();
+                    Journey check=new Journey(fresh,task,app);
+                    check.verifyOnly=true;
+                    try{
+                        if(!app.equals(Offline.resolve(service,task)))throw new IllegalStateException();
+                        service.startActivity(Offline.settingsIntent(task.setting));
+                        check.start();
+                    }catch(RuntimeException e){idle("Couldn’t recheck Settings. Nothing changed.");}
+                });
+            ui.postDelayed(new Runnable(){
+                public void run(){
+                    if(!current())return;
+                    if(locked() || HarnessService.current()!=service || SystemClock.elapsedRealtime()>=deadline){
+                        flow.cancel();idle("");return;
+                    }
+                    ui.postDelayed(this,300);
+                }
+            },300);
+        }
         boolean current(){return rules.current(token) && HarnessService.live==LivePanel.this;}
         void start(){
             try{policy=new StepModel(service.getAssets().open("steps.bin"));}
             catch(java.io.FileNotFoundException absent){policy=new StepModel();}
             catch(java.io.IOException invalid){idle("The screen model is unavailable.");return;}
             if(task.setting!=null)switchStep=new SwitchStep(task.setting);
+            if(verifyOnly && flow!=null)flow.observedSetting(false);
             deadline=SystemClock.elapsedRealtime()+5500;
             progress();
             later(120);
@@ -1852,6 +1887,10 @@ final class LivePanel implements AppAgent.ResultOwner {
         void later(int ms){ui.postDelayed(()->{if(current())observe();},ms);}
         void finish(boolean ok,String reason){
             if(!current())return;
+            if(flow!=null && !ok){
+                if(switchStep.attempted)flow.observedSetting(false);
+                flowResult(reason);return;
+            }
             boolean watch=!task.stopwatch.isEmpty();
             String title=ok?(watch?"Stopwatch "+task.stopwatch.toLowerCase(Locale.US):task.labels[step]+" opened"):"Task paused";
             if(ok && task.draft())title=ScreenGoal.display(task.digits(step));
@@ -1885,6 +1924,7 @@ final class LivePanel implements AppAgent.ResultOwner {
                 if(policy.predict(false,false,0,false,pressed,expired,false,!entered).equals("observe")
                     && !entered && !expired && !LiveRules.systemPrompt(w)){later(100);return;}
                 if(switchStep!=null && !w.isEmpty() && !LiveRules.systemPrompt(w) && entered){
+                    if(flow!=null){finish(false,"App changed.");return;}
                     idle((task.verifiedPrefix.isEmpty()?"":task.verifiedPrefix+". ")+task.setting.label+" unfinished. App changed.");return;
                 }
                 finish(false,"Return to "+task.app+" to continue.");return;
@@ -1968,7 +2008,9 @@ final class LivePanel implements AppAgent.ResultOwner {
             String fresh=window();
             if(locked() || pkg==null || !SwitchGoal.canContinue(app,fresh) ||
                     (next.setting==null && !origin.equals(fresh))){
-                idle(done+". Stopped because the screen changed.");return;
+                if(flow!=null)flowResult("Screen changed.");
+                else idle(done+". Stopped because the screen changed.");
+                return;
             }
             next.verifiedPrefix=done;
             try{
@@ -1978,7 +2020,9 @@ final class LivePanel implements AppAgent.ResultOwner {
                     return;
                 }
                 if(!next.launchOnly || !apply("open "+next.app,pkg,null))throw new IllegalStateException();
+                if(flow!=null)flow.launched();
             }catch(RuntimeException unavailable){
+                if(flow!=null){flowResult("App unavailable.");return;}
                 idle(done+". Couldn’t open "+(next.setting==null?next.app:next.setting.label+" settings")+".");return;
             }
             deadline=SystemClock.elapsedRealtime()+5000;
@@ -1990,10 +2034,16 @@ final class LivePanel implements AppAgent.ResultOwner {
                 if(!current())return;
                 String w=window();
                 boolean found=w.startsWith(pkg+" / ");
-                if(found && hits>=1){idle("");return;}
+                if(found && hits>=1){
+                    if(flow!=null){flow.observedApp();flowResult("");}
+                    else idle("");
+                    return;
+                }
                 if(LiveRules.systemPrompt(w)){idle(done+". Android needs your input.");return;}
                 if(SystemClock.elapsedRealtime()>=deadline || (!w.isEmpty() && !found && !w.equals(origin))){
-                    idle(done+". Couldn’t verify "+task.next.app+".");return;
+                    if(flow!=null)flowResult("App launch unverified.");
+                    else idle(done+". Couldn’t verify "+task.next.app+".");
+                    return;
                 }
                 verifyLaunch(pkg,origin,done,found?hits+1:0);
             },180);
@@ -2006,6 +2056,7 @@ final class LivePanel implements AppAgent.ResultOwner {
                 boolean changed=switchStep.attempted;
                 String label=goalState.label+" is "+goalState.state();
                 if(!task.verifiedPrefix.isEmpty())label=task.verifiedPrefix+" · "+label;
+                if(flow!=null)flow.observedSetting(true);
                 if(task.next!=null){continueAfterSwitch(v.window,label);return;}
                 String note=changed?"Checked in Android Settings.":"Already set. Nothing changed.";
                 deadline=now+30000;
@@ -2019,6 +2070,9 @@ final class LivePanel implements AppAgent.ResultOwner {
                 return;
             }
             if(action.equals("press") && v.window.equals(window())){
+                if(verifyOnly && switchStep.candidate.switchControl){
+                    flowResult("The setting changed. Nothing was toggled.");return;
+                }
                 AccessibleScreen live=new AccessibleScreen(v.window);
                 try{clickInWindow(v.window,switchStep.candidate,live);}catch(RuntimeException ignored){}
                 if(!live.attemptedClick()){

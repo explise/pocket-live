@@ -77,6 +77,23 @@ public class PolicyTest {
         assert SwitchGoal.used(true,true,false,1);
         assert SwitchGoal.used(false,false,true,1);
         assert SwitchGoal.used(false,false,false,3);
+        FlowProgress flow=new FlowProgress(bluetooth,"Clock");
+        flow.launched();flow.observedApp();
+        assert !flow.complete() && flow.summary().contains("pending");
+        flow.observedSetting(true);
+        flow.launched();
+        assert flow.summary().contains("unverified") && flow.pause();
+        assert flow.resume(true,true) && !flow.resume(true,true);
+        flow.observedApp();assert !flow.complete();
+        flow.observedSetting(true);flow.launched();flow.observedApp();
+        assert flow.complete() && !flow.pause();
+        for(int i=0;i<3;i++){
+            FlowProgress interrupted=new FlowProgress(bluetooth,"Clock");
+            assert interrupted.pause();
+            if(i==0)interrupted.cancel();
+            assert !interrupted.resume(i!=1,i!=2);
+            assert !interrupted.resume(true,true);
+        }
         assert !bluetooth.link("Pair new device","Bluetooth");
         assert bluetooth.target("Use Bluetooth") && !bluetooth.target("Bluetooth scanning");
         assert !ScreenGoal.parse(bluetooth.reverse()).setting.on;
