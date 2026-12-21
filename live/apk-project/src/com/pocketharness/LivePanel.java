@@ -981,6 +981,40 @@ final class LivePanel implements AppAgent.ResultOwner {
         }
         submit(true);
     }
+    private boolean pausedSearch(String text,boolean spoken,long submitted){
+        String cmd=text.trim().toLowerCase(Locale.ROOT).replaceFirst("[.!]$","");
+        if(!cmd.matches("pause task|resume task|delete paused task|cancel paused task"))return false;
+        try{
+            if(DeviceMemory.locked(service)){idle("Unlock to use paused searches.");return true;}
+            MemoryVault vault=MemoryVault.checkpoint(service);
+            if(cmd.endsWith("paused task")){
+                vault.deleteCheckpoint();
+                idle("Paused search cleared.");return true;
+            }
+            String source=window();
+            String pkg=ScreenCapture.packageOf(source);
+            GoCredential.Binding binding=GoCredential.binding(Hybrid.prefs(service));
+            if(binding==null || !Hybrid.visualAllowed(service) || pkg.isEmpty()){
+                idle("Open the original app with screen assistance enabled.");return true;
+            }
+            String scope=binding.provider+"/"+binding.consentRevision;
+            if(cmd.equals("pause task")){
+                String category=appAgent==null?"":appAgent.pauseCategory();
+                if(category.isEmpty()){idle("Task stopped. Only a public search before its first action can be paused.");return true;}
+                vault.save(SearchCheckpoint.save(category,pkg,scope,System.currentTimeMillis()));
+                idle("Search paused for 10 minutes. Say “resume task” in this app.");return true;
+            }
+            Map<String,String> data=vault.load();
+            String category=SearchCheckpoint.restore(data,pkg,scope,System.currentTimeMillis());
+            vault.deleteCheckpoint();
+            if(category.isEmpty() || !source.equals(window()) || locked()
+                    || !GoCredential.current(Hybrid.prefs(service),binding) || !Hybrid.visualAllowed(service)){
+                idle("No valid paused search for this app.");return true;
+            }
+            pursue(AppGoal.foreground("Find "+category,true),spoken,submitted);
+        }catch(Exception unavailable){idle("Paused search unavailable. Nothing resumed.");}
+        return true;
+    }
     private void submit(){submit(false);}
     private void submit(boolean spoken) {
         long submitted=System.nanoTime();
@@ -989,6 +1023,7 @@ final class LivePanel implements AppAgent.ResultOwner {
         String text=field.command();
         defocus();
         fieldText("");
+        if(!reviewActive && pausedSearch(text,spoken,submitted))return;
         if(StopIntent.matches(Hybrid.strip(text)) && (appAgent!=null || reviewActive ||
                 (visualSession!=null && visualSession.pending()))){
             boolean task=appAgent!=null || reviewActive;

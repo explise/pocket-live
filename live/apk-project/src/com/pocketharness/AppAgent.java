@@ -138,6 +138,12 @@ final class AppAgent {
 
     boolean waiting(){return !cancelled && !question.isEmpty();}
     String question(){return question;}
+    String pauseCategory(){
+        if(!waiting() || !sameSource() || provider==null || goal.media || goal.image!=null
+                || goal.draftResult || options!=null || turns!=1 || !goal.clarifications.context().isEmpty()
+                || !pendingTool.isEmpty())return "";
+        return SearchCheckpoint.category(goal.topic);
+    }
     QuestionChoices choices(){return options==null?null:options.display;}
     boolean sameSource(){
         return current() && questionWindow.equals(ScreenCapture.activeWindow(service))

@@ -17,11 +17,18 @@ final class MemoryVault {
     private final File file;
     private final AtomicFile atomic;
 
-    MemoryVault(Context context) throws IOException {
+    private final boolean checkpoint;
+    private final String alias;
+
+    MemoryVault(Context context) throws IOException {this(context,false);}
+    static MemoryVault checkpoint(Context context)throws IOException{return new MemoryVault(context,true);}
+    private MemoryVault(Context context,boolean checkpoint) throws IOException {
         this.context=context;
+        this.checkpoint=checkpoint;
+        alias=checkpoint?"pocket-live-paused-search-v1":ALIAS;
         File dir=context.getNoBackupFilesDir();
         if(dir==null || !dir.isDirectory())throw new IOException("No private storage");
-        file=new File(dir,"memory-v2.bin");
+        file=new File(dir,checkpoint?"paused-search-v1.bin":"memory-v2.bin");
         atomic=new AtomicFile(file);
     }
 
@@ -29,17 +36,17 @@ final class MemoryVault {
         return !context.getSharedPreferences(LEGACY,Context.MODE_PRIVATE).getAll().isEmpty();
     }
 
-    private static SecretKey key(boolean create) throws GeneralSecurityException,IOException {
+    private SecretKey key(boolean create) throws GeneralSecurityException,IOException {
         KeyStore store=KeyStore.getInstance("AndroidKeyStore");
         store.load(null);
-        if(store.containsAlias(ALIAS)) {
-            Key existing=store.getKey(ALIAS,null);
+        if(store.containsAlias(alias)) {
+            Key existing=store.getKey(alias,null);
             if(existing instanceof SecretKey)return (SecretKey)existing;
             throw new KeyStoreException("Memory key unavailable");
         }
         if(!create)throw new KeyStoreException("Missing memory key");
         KeyGenerator gen=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");
-        gen.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
+        gen.init(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
             .setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
         return gen.generateKey();
@@ -78,8 +85,15 @@ final class MemoryVault {
         if(!entries.equals(decrypt(key)))throw new IOException("Memory save incomplete");
     }
 
+    void deleteCheckpoint()throws IOException{
+        if(!checkpoint)throw new IllegalStateException();
+        atomic.delete();
+        if(exists())throw new IOException("Could not clear paused search");
+    }
+
     Map<String,String> load() throws IOException, GeneralSecurityException {
         if(DeviceMemory.locked(context))throw new IOException("Device locked");
+        if(checkpoint)return exists()?decrypt(key(false)):Collections.emptyMap();
         Map<String,?> legacy=context.getSharedPreferences(LEGACY,Context.MODE_PRIVATE).getAll();
         Map<String,String> entries;
         if(exists()){
