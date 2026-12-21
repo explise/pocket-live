@@ -279,7 +279,8 @@ final class AppAgent {
             if(verdict==Postcondition.Verdict.VERIFIED){
                 rememberRoute();
                 timing.mark(TurnTiming.Phase.VERIFIED);
-                finish(TurnTiming.Outcome.SUCCESS,"Opened "+target+".");return;
+                finish(TurnTiming.Outcome.SUCCESS,goal.exactLookup(target)
+                    ?"On screen · "+target:"Opened "+target+".");return;
             }
             if(verdict==Postcondition.Verdict.AMBIGUOUS){
                 finish(TurnTiming.Outcome.UNVERIFIED,"I couldn’t verify which page opened.");return;
@@ -477,7 +478,8 @@ final class AppAgent {
                                 dispatched=click(root,a,screen.window);
                                 // A matching page title completes navigation, but a draft still needs
                                 // a verified result ID and explicit review.
-                                if(dispatched && !goal.media && !goal.draftResult && goal.topic.equalsIgnoreCase(a.targetLabel)){
+                                if(dispatched && !goal.media && !goal.draftResult &&
+                                        (goal.topic.equalsIgnoreCase(a.targetLabel) || goal.exactLookup(a.targetLabel))){
                                     destination=a.targetLabel;
                                     destinationBefore=screen;
                                 }

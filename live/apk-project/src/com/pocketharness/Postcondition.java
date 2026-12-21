@@ -9,6 +9,9 @@ final class Postcondition {
         boolean sameWindow= before.window.equals(after.window);
         if(sameWindow && before.digest.equals(after.digest))return Verdict.PENDING;
         int all=matches(after,target,false);
+        for(ScreenBinding.Anchor a:after.anchors)
+            if(a.itemLabel.equalsIgnoreCase(target) && (a.itemRole.matches("icon|region|search|switch|photo")
+                    || AgentStep.risky(a.itemLabel)))return Verdict.AMBIGUOUS;
         int unique=matches(after,target,true);
         int prior=sameWindow?matches(before,target,true):0;
         if(all==0)return Verdict.FAILED;

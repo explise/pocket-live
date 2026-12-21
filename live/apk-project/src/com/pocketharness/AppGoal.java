@@ -149,6 +149,15 @@ final class AppGoal {
         return new AppGoal(s,app,objective,false);
     }
 
+    // A find request can be verified locally only after the planner has selected
+    // the exact label. Never infer a destination from a partial or corrected query.
+    boolean exactLookup(String label){
+        if(media || draftResult || image!=null || label==null || !clarifications.context().isEmpty()
+                || !topic.matches("(?i)(?:find|locate|look for|search for) .+"))return false;
+        String target=PlannerRoute.target(topic);
+        return !target.isEmpty() && target.equalsIgnoreCase(label) && !AgentStep.risky(label);
+    }
+
     boolean matchesEvidence(String label){
         String title=label.toLowerCase(Locale.ROOT);
         for(String word:(topic+clarifications.terms()).toLowerCase(Locale.ROOT).split("[^\\p{L}\\d]+")){

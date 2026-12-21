@@ -24,6 +24,16 @@ public final class PostconditionTest {
             Collections.singletonList(a("n1","Aurora",false)));
         assert Postcondition.destination(already,otherWindow,"Aurora")==Postcondition.Verdict.VERIFIED;
         assert Postcondition.destination(null,after,"Aurora")==Postcondition.Verdict.FAILED;
+        AppGoal lookup=AppGoal.route("Open Gallery and find Aurora",true);
+        assert lookup.exactLookup("aurora") && !lookup.exactLookup("Aurora forecast");
+        assert !AppGoal.route("Open Gallery and find Aurora and then leave",true).exactLookup("Aurora");
+        assert !AppGoal.route("Open Gallery and find Aurora and draft an email about it",true).exactLookup("Aurora");
+        assert !AppGoal.route("Open YouTube and play Aurora",true).exactLookup("Aurora");
+        assert lookup.clarifications.answer("Which album?", "Winter");
+        assert !lookup.exactLookup("Aurora");
+        ScreenBinding.Anchor field=new ScreenBinding.Anchor("n1","Aurora","search","",0,0,100,30,
+            "Aurora","EditText",0,0,100,30,false,"");
+        assert Postcondition.destination(before,s("field",field),"Aurora")!=Postcondition.Verdict.VERIFIED;
         AgentTrace trace=new AgentTrace();
         AgentStep tap=new AgentStep("tap","n1",""),back=new AgentStep("back","","");
         assert trace.reserve(tap,before);
