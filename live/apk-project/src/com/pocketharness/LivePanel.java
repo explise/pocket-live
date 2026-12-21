@@ -659,6 +659,7 @@ final class LivePanel implements AppAgent.ResultOwner {
         BrightnessControl.cancel();
         endTalk();
         ui.removeCallbacks(expireConversation);
+        detailLookup=null;
         recent.clear();navigation.clear();
         if(visualSession!=null)visualSession.close();
         reset();
@@ -2597,6 +2598,7 @@ final class LivePanel implements AppAgent.ResultOwner {
             if(((ChatCard)replyView).answer(text))return;
             clearReply();
         }
+        if(localRequest(text,spoken))return;
         String previousPictures=takePictureContext(text);
         if(visualSession.beginUtterance(text,spoken)) return;
         if(Translation.requested(Hybrid.strip(text))){translateSelection(text,spoken);return;}
@@ -3001,5 +3003,49 @@ final class LivePanel implements AppAgent.ResultOwner {
         android.util.DisplayMetrics m=service.getResources().getDisplayMetrics();
         int x=m.widthPixels/2,y=m.heightPixels/4;
         return HarnessService.swipe(x,a.endsWith("up")?3*y:y,x,a.endsWith("up")?y:3*y,350);
+    }
+    private static final class DetailLookup {
+        final String window;
+        final VisibleValue.Query query;
+        final VisibleValue answer;
+        final long until;
+        DetailLookup(String window,VisibleValue.Query q,VisibleValue answer){
+            this.window=window;this.query=q;this.answer=answer;until=SystemClock.elapsedRealtime()+60000;
+        }
+        boolean valid(String current){
+            return current.equals(window) && SystemClock.elapsedRealtime()<until;
+        }
+    }
+    private DetailLookup detailLookup;
+    private boolean localRequest(String raw,boolean spoken){
+        String text=raw.trim();
+        DetailLookup prior=detailLookup;
+        detailLookup=null;
+        if(locked())return false;
+        boolean show=text.matches("(?i)(?:show|mark|highlight|point (?:it )?out)(?: me)? (?:the |that |its )?(?:source|row|result|it)[.!]?");
+        VisibleValue.Query query=show && prior!=null?prior.query:VisibleValue.Query.parse(text);
+        if(show && prior==null){idle("Ask for the value again to see its source.");return true;}
+        if(query==null)return false;
+        String source=window();
+        int token=sessionPrepare(spoken);
+        sessionWorking(text,"Checking the visible result");
+        READS.execute(()->{
+            RowReader page=RowReader.read(service,source);
+            VisibleValue value=page==null?null:VisibleValue.find(query,page.rows);
+            ui.post(()->{
+                if(!rules.current(token))return;
+                if(value==null || locked() || !source.equals(window()) ||
+                        show && (!prior.valid(source) || !value.same(prior.answer))){
+                    idle("The source changed or isn’t visible. Ask again.");return;
+                }
+                if(value.index<0){completed(value.answer());return;}
+                DetailLookup saved=show?prior:new DetailLookup(source,query,value);
+                detailLookup=saved;
+                ui.postDelayed(()->{if(detailLookup==saved)detailLookup=null;},60000);
+                completed(value.answer()+(show?"":"\nSay “show source” to highlight it."));
+                if(show)marker.show(page.sources.get(value.index),false);
+            });
+        });
+        return true;
     }
 }
