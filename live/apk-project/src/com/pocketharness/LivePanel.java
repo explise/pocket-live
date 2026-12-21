@@ -550,6 +550,7 @@ final class LivePanel implements AppAgent.ResultOwner {
         cancel.setColorFilter(Color.WHITE);
         cancel.setOnClickListener(v -> {
             BrightnessControl.cancel();
+            if(listScan!=null){idle("Partial list · Cancelled");return;}
             if(visualSession!=null)visualSession.cancelWorking();
             idle("");
         });
@@ -1143,7 +1144,9 @@ final class LivePanel implements AppAgent.ResultOwner {
         }else appAgent=new AppAgent(service,this,task);
         appAgent.start(spoken);
     }
+    private RowScan listScan;
     private int reset() {
+        listScan=null;
         pulse.mode(LivePulse.Mode.OFF);
         if(appAgent!=null){
             questionTurn++;stopLocalSpeech();defocus();fieldText("");buttonState=-1;
@@ -3067,6 +3070,15 @@ final class LivePanel implements AppAgent.ResultOwner {
             });
             return true;
         }
+        RowScan scan=RowScan.parse(text);
+        if(scan!=null){
+            String source=window();
+            int token=sessionPrepare(spoken);
+            sessionWorking(text,"Collecting visible matches");
+            listScan=scan;
+            scanList(scan,source,token);
+            return true;
+        }
         if(RowTotal.requested(text)){
             String source=window();
             int token=sessionPrepare(spoken);
@@ -3135,6 +3147,20 @@ final class LivePanel implements AppAgent.ResultOwner {
                     .putExtra("field",value.query.field).putExtra("subject",value.query.subject)
                     .putExtra("evidence",value.answer.evidence);
                 try{service.startActivity(review);}catch(RuntimeException e){idle("Can’t open message review.");}
+            });
+        });
+    }
+    private void scanList(RowScan scan,String source,int token){
+        if(!rules.current(token))return;
+        READS.execute(()->{
+            RowReader page=RowReader.list(service,source);
+            boolean more=page!=null && scan.collect(page.rows,page.canScroll());
+            boolean moved=more && !page.incomplete() && page.advance(service,source,rules,token);
+            ui.post(()->{
+                if(!rules.current(token))return;
+                if(!source.equals(window()) || locked()){idle("Partial list · Screen changed.");return;}
+                if(moved)ui.postDelayed(()->scanList(scan,source,token),600);
+                else completed(scan.report(page==null || page.incomplete() || more));
             });
         });
     }
