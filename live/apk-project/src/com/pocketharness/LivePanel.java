@@ -3125,7 +3125,7 @@ final class LivePanel implements AppAgent.ResultOwner {
                 detailLookup=saved;
                 ui.postDelayed(()->{if(detailLookup==saved)detailLookup=null;},60000);
                 completed(value.answer()+(show?"":"\nSay “show source” to highlight it."));
-                if(show)marker.show(page.sources.get(value.index),false);
+                if(show)marker.show(page.sources.get(value.index),true);
             });
         });
         return true;
