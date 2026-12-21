@@ -24,6 +24,7 @@ final class AppAgent {
     private final String session=UUID.randomUUID().toString();
     private final GoCredential.Binding provider;
     private String pkg, previous="", destination="";
+    private String outgoingWindow="";
     private int turns, waits;
     private String prompt,lastPicture="";
     private final List<String> route=new ArrayList<>();
@@ -77,7 +78,7 @@ final class AppAgent {
         try{
             if(!current()){finish("Unlock your phone first.");return;}
             if(goal.draftResult && (provider==null || resultOwner==null)){
-                finish("Connect a provider and enable screen text to draft from a result.");return;
+                finish("Connect a provider and enable screen text to use a result.");return;
             }
             if(Hybrid.sensitive(goal.request)){finish("Keep private codes out of app tasks.");return;}
             if(goal.image!=null){
@@ -179,6 +180,13 @@ final class AppAgent {
             }
             pictureDigest=screen.digest;
             WORK.execute(()->choose(snapshot));return;
+        }
+        // A new Activity can publish its controls while the transition still
+        // moves their bounds. Get one settled frame before spending a model turn.
+        if(!outgoingWindow.isEmpty()){
+            boolean transitioning=!outgoingWindow.equals(screen.window);
+            outgoingWindow="";
+            if(transitioning){observe(220);return;}
         }
         boolean changed=!screen.digest.equals(previous);
         if(goal.selected){
@@ -366,6 +374,7 @@ final class AppAgent {
         if(goal.image!=null){
             if(dispatched)panel.rememberPictures(screen);
             finish(dispatched?"Tapped the picture.":"I couldn’t tap that picture.");return;}
+        if(provider!=null && dispatched && !video && step.tool.equals("tap"))outgoingWindow=screen.window;
         previous=screen.digest;
         pendingTool=dispatched?step.tool:"";
         trace.executed(step,screen,dispatched);
