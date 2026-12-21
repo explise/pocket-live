@@ -10,7 +10,7 @@ import java.util.*;
 /** Offline, synthetic controls. No media, accounts or network. */
 public class VideoActivity extends Activity {
     private LinearLayout page;
-    private boolean handoff,reverse,handoffStale,handoffShowingResults,receiverOn;
+    private boolean duplicate,handoff,reverse,handoffStale,handoffShowingResults,receiverOn;
     private String handoffQuery="";
     private final BroadcastReceiver handoffControl=new BroadcastReceiver(){
         @Override public void onReceive(Context context,Intent intent){
@@ -21,6 +21,10 @@ public class VideoActivity extends Activity {
                     handoffStale=true;
                     if(handoffShowingResults)showHandoffResults(handoffQuery);
                     else buildHandoffBrowse();
+                    break;
+                case "duplicate":
+                    duplicate=true;
+                    if(handoffShowingResults)showHandoffResults(handoffQuery);
                     break;
                 case "reverse":
                     reverse=!reverse;
@@ -99,8 +103,10 @@ public class VideoActivity extends Activity {
         }
         List<String> records=handoffRecords(handoffQuery);
         if(reverse)Collections.reverse(records);
+        if(duplicate && !records.isEmpty())records.add(records.get(records.size()-1));
         for(String record:records){
             TextView row=new TextView(this);
+            android.util.Log.i("FixtureVideo","Visible result: "+record);
             row.setText(record);row.setTextSize(21);row.setPadding(20,28,20,28);page.addView(row);
         }
         if(records.isEmpty()){

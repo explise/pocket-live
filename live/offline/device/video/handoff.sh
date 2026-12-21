@@ -290,7 +290,7 @@ def start_fixture(reverse=False):
                12, "Pocket Live panel did not start")
 
 
-def run_to_review(goal, query, answer=None, clarify=False, spoken_answer=False, timeout=75, action="Prepare draft", reorder=False):
+def run_to_review(goal, query, answer=None, clarify=False, spoken_answer=False, timeout=75, action="Prepare draft", reorder=False, invalidation=None):
     store = {"label": None}
     hook("request", "--es text " + shlex.quote(goal) + " --ez spoken false")
     deadline = time.time() + timeout
@@ -300,6 +300,10 @@ def run_to_review(goal, query, answer=None, clarify=False, spoken_answer=False, 
         poll_provider(query, answer, clarify, store)
         current = state("review")
         panel = current.get("panel", "")
+        if invalidation and answered and "Which item do you want now, by name?" in panel:
+            if "clarification_answer" in store:
+                raise RuntimeError("Stale choice reached planner")
+            return current, panel, None
         if {"Review result", action, "Cancel"}.issubset(panel.split(" | ")):
             label = store["choices"][ordinal_index(answer)] if clarify else store.get("label")
             if not label:
@@ -317,11 +321,21 @@ def run_to_review(goal, query, answer=None, clarify=False, spoken_answer=False, 
             choices = store["choices"]
             if ("1. " + choices[0] + " or 2. " + choices[1] + "?") not in panel:
                 raise RuntimeError("Missing numbered options on review question: " + panel)
-            if reorder:
-                shell("am broadcast -a com.pocketfixture.video.HANDOFF --es action reverse")
-                nodes = app_nodes(ui_dump("reordered"), FIXTURE)
-                if [n.get("text") for n in nodes if n.get("text") in choices] != list(reversed(choices)):
-                    raise RuntimeError("Fixture did not change order")
+            if invalidation or reorder:
+                change = invalidation or "reverse"
+                # UI automation can unbind the live accessibility service mid-question.
+                shell("logcat -c")
+                shell("am broadcast -a com.pocketfixture.video.HANDOFF --es action " + change)
+                expected = {"reset": [], "duplicate": choices + [choices[-1]], "reverse": choices[::-1]}[change]
+                def changed():
+                    events = shell("logcat -d -s FixtureVideo:I")
+                    visible = [line.split("Visible result: ", 1)[1] for line in events.splitlines()
+                               if "Visible result: " in line]
+                    return visible == expected and (bool(expected) or "Handoff Browse" in events)
+                wait_depth(changed, 6, "Fixture failed to update visible results")
+                screenshot("after_" + change)
+                if "Which record should I use" not in state(change).get("panel", ""):
+                    raise RuntimeError("Question lost before answering")
             hook("request", "--es text " + shlex.quote(answer) + " --ez spoken "
                  + ("true" if spoken_answer else "false"))
             answered = True
@@ -518,6 +532,18 @@ def main():
     evidence["runs"].append({"case":"reordered-after-question","selected_title":title})
     print("PASS original spoken choice survived a reordered screen")
 
+    for change in ("reset", "duplicate"):
+        start_fixture()
+        _, _, selected = run_to_review(GOAL, QUERY, "the second one", clarify=True, spoken_answer=True,
+                                       invalidation=change)
+        if selected is not None:
+            raise RuntimeError("Stale ordinal accepted after " + change)
+        hook("request", "--es text cancel")
+        wait_depth(lambda: "Task cancelled." in state(change).get("panel", ""), 10, "Cancel failed")
+        no_draft_foreground(change)
+        evidence["runs"].append({"case": "stale-choice-" + change, "draft": False})
+        print("PASS ambiguous or removed choice asked again after " + change)
+
     # Run 3: cancel from review card; no draft, app launch or resumed microphone.
     start_fixture(reverse=False)
     _, panel, cancelled_title = run_to_review(GOAL, QUERY, None, clarify=False)
@@ -662,7 +688,7 @@ def main():
     print("PASS run8 missing provider response stopped safely")
 
     (EVIDENCE / "summary.json").write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print("HANDOFF PASS: 11 deterministic review cases on disposable PocketLiveQA; destination proof in", EVIDENCE)
+    print("HANDOFF PASS", len(evidence["runs"]), "review cases on disposable PocketLiveQA. Destination proof in", EVIDENCE)
 
 
 if __name__ == "__main__":
