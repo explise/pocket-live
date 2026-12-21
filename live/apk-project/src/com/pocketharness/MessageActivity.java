@@ -157,6 +157,10 @@ public final class MessageActivity extends Activity {
         if(request.hasExtra("source") && phone.isEmpty()){
             number.setError("Choose one number before opening Messages.");return;
         }
+        if(request.hasExtra("eta") && !Arrival.consume(request.getStringExtra("eta"),
+                System.currentTimeMillis(),SystemClock.elapsedRealtime())){
+            status.setText("Arrival changed or expired. Select a route again.");return;
+        }
         if(request.hasExtra("origin")){
             LivePanel panel=HarnessService.live;
             if(panel==null || SystemClock.elapsedRealtime()>=request.getLongExtra("until",0)){

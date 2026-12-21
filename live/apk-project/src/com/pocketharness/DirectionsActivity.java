@@ -12,7 +12,7 @@ public final class DirectionsActivity extends ReviewPage {
     private final TimeZone zone=TimeZone.getDefault();
     private String endpoint,pin;
     protected void onCreate(Bundle state){
-        super.onCreate(state);
+        super.onCreate(state);Arrival.clear();
         prefs=getSharedPreferences(ServiceActivity.STORE,0);
         endpoint=prefs.getString("url","");pin=prefs.getString("pin","");
         if(pin.isEmpty()){
@@ -69,6 +69,8 @@ public final class DirectionsActivity extends ReviewPage {
     private void showResult(RoutePair pair,RoutePair.Result result){
         header("From "+pair.origin,result.summary(pair)+"\n"+pair.mode+" · "+
             EventPlan.format(pair.departure,zone,"MMM d, HH:mm z")+"\n"+endpoint);
+        action("Use "+pair.first,()->select(pair,result,result.a));
+        action("Use "+pair.second,()->select(pair,result,result.b));
         action("Compare again",this::recreate);
         cancelButton();
     }
@@ -80,5 +82,16 @@ public final class DirectionsActivity extends ReviewPage {
             status.setText("Comparison cancelled.");
         }
         super.onStop();
+    }
+    private void select(RoutePair pair,RoutePair.Result result,int minutes){
+        long now=System.currentTimeMillis(),elapsed=SystemClock.elapsedRealtime();
+        Arrival eta=new Arrival(result.observed,pair.departure+minutes*60000L,elapsed,zone.getID());
+        if(!current() || !eta.valid(now,elapsed,TimeZone.getDefault())){
+            status.setText("These routes expired. Compare again.");return;
+        }
+        Arrival.select(eta);
+        header("Selected arrival",eta.message(now,zone)+"\nSay “Let Pat know when I’ll arrive” in the bar or choose a number.");
+        action("Review arrival text",()->LocalTools.arrival(this,""));
+        action("Discard",()->{Arrival.clear();finish();});
     }
 }

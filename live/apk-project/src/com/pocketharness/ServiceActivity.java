@@ -28,7 +28,7 @@ public final class ServiceActivity extends ReviewPage {
         if(prior!=null)prior.cancel();
     }
     private void disconnect(){
-        abort();running=false;config.edit().clear().apply();display();
+        abort();Arrival.clear();running=false;config.edit().clear().apply();display();
         status.setText("Disconnected. No tool is enabled.");
     }
     private void display(){
