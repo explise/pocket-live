@@ -14,9 +14,16 @@ final class AppGoal {
     final boolean media;
     final ImageRequest image;
     enum Destination {
-        NONE(""), MAIL("Prepare draft"), BOARD("Create board"), LIST("Create checklist");
-        final String action;
-        Destination(String action){this.action=action;}
+        NONE("",""),
+        MAIL("Prepare draft","Preview an email with this title. Nothing will be sent."),
+        BOARD("Create board","Start a new whiteboard with this title as a note."),
+        LIST("Create checklist","Start a new checklist with this title as its first item.");
+        final String action,effect;
+        Destination(String action,String effect){this.action=action;this.effect=effect;}
+        boolean explains(String words){
+            return this!=NONE && words!=null && words.matches(
+                "help|repeat|say (?:it|that) again|what happens(?: next)?|what will happen|what are my options|where will it go");
+        }
         boolean accepts(String words){
             if(this==MAIL)return words.matches("^(?:please )?prepare (?:the )?draft$");
             return this!=NONE && words.replaceFirst("^please ","").replaceFirst("^create (?:a |the )?(?:new )?","create ")

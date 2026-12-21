@@ -60,6 +60,10 @@ final class TaskRun {
         return true;
     }
 
+    boolean reviewing(long generation,long nowMs){
+        return generation==this.generation && !touch(nowMs) && stage==Stage.REVIEW;
+    }
+
     boolean accept(long generation, long nowMs) {
         if (generation != this.generation || touch(nowMs) || stage != Stage.REVIEW) return false;
         stage = Stage.DRAFT;

@@ -1047,7 +1047,7 @@ final class LivePanel implements AppAgent.ResultOwner {
         }
         if(reviewActive){
             String stripped=Hybrid.strip(text).trim();
-            if(handleReviewUtterance(stripped))return;
+            if(handleReviewUtterance(stripped,spoken))return;
             failTask("");
         }
         if(LiveRules.cancelled(text))deadlines.clear();
@@ -1342,7 +1342,7 @@ final class LivePanel implements AppAgent.ResultOwner {
             taskProgress.render(stage,"",null,()->cancelReview(generation));
         }else if(stage==TaskRun.Stage.REVIEW){
             final long generation=reviewGeneration;
-            taskProgress.actionLabel(destination.action);
+            taskProgress.destination(destination);
             taskProgress.render(stage,reviewLabel,()->acceptReview(generation),()->cancelReview(generation));
         }else{
             taskProgress.render(stage,"",null,null);
@@ -1430,7 +1430,7 @@ final class LivePanel implements AppAgent.ResultOwner {
     private void sayReviewPrompt(String label){
         final long ticket=reviewVoiceTicket;
         if(ticket==0 || !voiceTurn.current(ticket) || !reviewActive)return;
-        String options="Say or tap "+destination.action+", or cancel.";
+        String options=destination.effect+" Say "+destination.action+" or cancel.";
         String line="Result ready: "+label+". "+options;
         if(line.length()>260 || Hybrid.sensitive(line))
             line="Result ready. "+options;
@@ -1460,7 +1460,7 @@ final class LivePanel implements AppAgent.ResultOwner {
         releaseInterruptMic();
     }
 
-    private boolean handleReviewUtterance(String text){
+    private boolean handleReviewUtterance(String text,boolean spoken){
         if(!reviewActive || text==null || text.isEmpty())return false;
         String lower=text.trim().toLowerCase(Locale.ROOT).replaceAll("[.!?]+$","").trim();
         if(destination.accepts(lower)){
@@ -1469,6 +1469,10 @@ final class LivePanel implements AppAgent.ResultOwner {
         }
         if(Clarifications.cancel(text) || LiveRules.endTalk(text) || lower.matches("^(?:no|cancel|stop|never ?mind)$")){
             cancelReview(reviewGeneration);
+            return true;
+        }
+        if(destination.explains(lower)){
+            if(!reviewBusy)checkReviewSource(true,spoken);
             return true;
         }
         return false;
@@ -1602,7 +1606,9 @@ final class LivePanel implements AppAgent.ResultOwner {
         }
     }
 
-    private void checkReviewSource(){
+    private void checkReviewSource(){checkReviewSource(false,false);}
+
+    private void checkReviewSource(boolean explain,boolean spoken){
         if(!reviewActive || taskRun==null || taskRun.stage()!=TaskRun.Stage.REVIEW)return;
         if(!reviewBasicValid()){
             String problem=reviewProblem();
@@ -1633,8 +1639,19 @@ final class LivePanel implements AppAgent.ResultOwner {
                     failTask(problem.isEmpty()?"Screen changed. Review cancelled.":problem);
                     return;
                 }
-                if(settled.status!=ScreenCapture.Status.SAME)
-                    failTask("The result changed. Review cancelled.");
+                if(settled.status!=ScreenCapture.Status.SAME){
+                    failTask("The result changed. Review cancelled.");return;
+                }
+                if(!explain || reviewBusy)return;
+                if(!taskRun.reviewing(generation,SystemClock.elapsedRealtime()) || !agentSession.current(reviewTicket)){
+                    failTask("The result expired. Nothing opened.");return;
+                }
+                stopReviewVoice();
+                compose(false,"Say "+destination.action+" or cancel");
+                if(spoken){
+                    reviewVoiceTicket=voiceTurn.begin();
+                    sayReviewPrompt(reviewLabel);
+                }
             });
         });
     }

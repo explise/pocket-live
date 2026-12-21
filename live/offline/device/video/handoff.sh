@@ -498,6 +498,16 @@ def main():
     # Run 1: normal candidate order, clarification picks second, spoken prepare draft.
     start_fixture(reverse=False)
     _, panel, first_title = run_to_review(GOAL, QUERY, "the second one", clarify=True, spoken_answer=False)
+    if "Nothing will be sent." not in panel:
+        raise RuntimeError("Review missing email preview disclosure")
+    hook("request", "--es text 'what happens next' --ez spoken true")
+    help_state = wait_depth(lambda: (lambda v:v if "Say Prepare draft or cancel" in v.get("panel","") else None)(state("help")),
+                            8, "Read-only help did not keep review active")
+    if first_title not in help_state["panel"] or "Review result" not in help_state["panel"]:
+        raise RuntimeError("Review lost during help")
+    wait_foreground([FIXTURE], 5, "Review help must not launch another app")
+    screenshot("review_help")
+    print("PASS spoken help kept the original title and review active")
     if first_title != "Harbor timetable":
         raise RuntimeError("Normal order second candidate should be Harbor timetable, got " + first_title)
     hook("request", "--es text " + shlex.quote("prepare draft") + " --ez spoken true")

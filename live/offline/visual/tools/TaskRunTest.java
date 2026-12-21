@@ -158,6 +158,17 @@ public final class TaskRunTest {
     }
 
     public static void main(String[] args) {
+        TaskRun help=reviewing();
+        assert !help.reviewing(G+1,T0+100);
+        assert help.reviewing(G,T0+100) && help.stage()==TaskRun.Stage.REVIEW;
+        assert !help.reviewing(G,T0+TaskRun.TTL_MS) && help.stage()==TaskRun.Stage.EXPIRED;
+        for(AppGoal.Destination d:new AppGoal.Destination[]{AppGoal.Destination.MAIL,AppGoal.Destination.BOARD,AppGoal.Destination.LIST}){
+            assert !d.effect.isEmpty();
+            for(String phrase:new String[]{"help","what happens next","say that again","where will it go"})
+                assert d.explains(phrase) && !d.accepts(phrase);
+            assert !d.explains("help and create board") && !d.explains("cancel");
+        }
+
         successPath();
         offerRules();
         staleGeneration();

@@ -37,7 +37,7 @@ import android.widget.TextView;
 final class TaskProgress extends LinearLayout {
     private final LiveStyle style;
     private final TextView stageLabel;
-    private final TextView resultText;
+    private final TextView resultText,effectText;
     private final LinearLayout actions;
     private final TextView acceptButton;
     private final TextView cancelButton;
@@ -76,6 +76,12 @@ final class TaskProgress extends LinearLayout {
         resultText.setPadding(0, 0, 0, style.dp(8));
         resultText.setVisibility(GONE);
         addView(resultText, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
+
+        effectText=style.label("",14,LiveStyle.MUTED);
+        effectText.setSingleLine(false);
+        effectText.setPadding(0,0,0,style.dp(10));
+        effectText.setVisibility(GONE);
+        addView(effectText,new LayoutParams(LayoutParams.MATCH_PARENT,LayoutParams.WRAP_CONTENT));
 
         actions = new LinearLayout(context);
         actions.setOrientation(HORIZONTAL);
@@ -118,6 +124,7 @@ final class TaskProgress extends LinearLayout {
         stageLabel.setVisibility(GONE);
         resultText.setText("");
         resultText.setVisibility(GONE);
+        effectText.setVisibility(GONE);
         actions.setVisibility(GONE);
         acceptButton.setVisibility(GONE);
         cancelButton.setVisibility(GONE);
@@ -139,6 +146,7 @@ final class TaskProgress extends LinearLayout {
                     resultText.setText(clean);
                     resultText.setVisibility(VISIBLE);
                 }
+                if(!clean.isEmpty())effectText.setVisibility(VISIBLE);
                 bindActions(ticket, clean.isEmpty() ? null : accept, cancel);
                 break;
             case DRAFT:
@@ -164,7 +172,9 @@ final class TaskProgress extends LinearLayout {
         stageLabel.setVisibility(heading.isEmpty() ? GONE : VISIBLE);
     }
 
-    void actionLabel(String label){
+    void destination(AppGoal.Destination destination){
+        effectText.setText(destination.effect);
+        String label=destination.action;
         acceptButton.setText(label);
         acceptButton.setContentDescription(label);
     }
@@ -223,6 +233,7 @@ final class TaskProgress extends LinearLayout {
         stageLabel.setVisibility(GONE);
         resultText.setText("");
         resultText.setVisibility(GONE);
+        effectText.setVisibility(GONE);
         actions.setVisibility(GONE);
         acceptButton.setVisibility(GONE);
         cancelButton.setVisibility(GONE);
