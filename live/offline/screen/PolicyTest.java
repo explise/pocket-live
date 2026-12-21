@@ -65,6 +65,11 @@ public class PolicyTest {
             assert !ScreenGoal.parse(q).setting.on:q;
         for(String q:new String[]{"Never turn Bluetooth on","Turn wifi off and on","Turn off my Wi-Fi hotspot","Turn off WiFi unless home","Disable airplane mode","Should I turn Bluetooth on?","Do not turn wifi off.","Turn wifi on then pay"})
             assert ScreenGoal.parse(q)==null:q;
+        ScreenGoal radios=ScreenGoal.parse("Turn off Wi-Fi, then turn on Bluetooth");
+        assert radios.unavailable().contains("Bluetooth settings unavailable");
+        radios.resolvedNext="com.android.settings";
+        assert radios.unavailable().contains("Wi-Fi settings unavailable");
+        assert ScreenGoal.parse("Turn on Wi-Fi, then open Clock").unavailable().contains("Clock");
         SwitchGoal bluetooth=SwitchGoal.parse("turn bluetooth on");
         assert bluetooth.link("Connection preferences","Bluetooth, Android Auto");
         assert bluetooth.link("Connected devices","");

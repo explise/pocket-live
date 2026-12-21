@@ -14,6 +14,13 @@ final class ScreenGoal {
     String unavailable(){
         ScreenGoal last=this;
         while(last.next!=null)last=last.next;
+        if(setting!=null){
+            for(ScreenGoal part=this;part.next!=null;part=part.next)
+                if(part.resolvedNext==null && part.next.setting!=null)
+                    return part.next.setting.label+" settings unavailable. Nothing changed.";
+            if(last.setting!=null || resolvedNext!=null)
+                return setting.label+" settings unavailable. Nothing changed.";
+        }
         return last.launchOnly?"Couldn’t find "+last.app+". Settings unchanged.":"Use the app’s full name.";
     }
 

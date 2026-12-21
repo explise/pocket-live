@@ -1929,6 +1929,9 @@ final class LivePanel implements AppAgent.ResultOwner {
                     if(flow!=null){finish(false,"App changed.");return;}
                     idle((task.verifiedPrefix.isEmpty()?"":task.verifiedPrefix+". ")+task.setting.label+" unfinished. App changed.");return;
                 }
+                if(switchStep!=null && w.isEmpty()){
+                    finish(false,"Android didn’t expose a Settings screen. "+task.setting.label+" unverified.");return;
+                }
                 finish(false,"Return to "+task.app+" to continue.");return;
             }
             entered=true;
