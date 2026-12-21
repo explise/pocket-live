@@ -10,6 +10,16 @@ public final class ExecutionProofTest {
     }
 
     public static void main(String[] args) {
+        java.util.List<String> ready=java.util.Arrays.asList("Contacts","Add contact");
+        LaunchState state=new LaunchState("people","home / 1");
+        assert state.observe("people / 2",ready,false,true,false)==LaunchState.Result.CHECKING;
+        assert state.observe("people / 2",ready,false,true,false)==LaunchState.Result.READY;
+        assert state.observe("people / 3",java.util.Arrays.asList("Skip","Sign in"),false,true,false)==LaunchState.Result.SETUP;
+        assert LaunchState.message(LaunchState.Result.SETUP,"Contacts").equals("Contacts needs setup.");
+        assert state.observe("home / 1",ready,false,true,false)==LaunchState.Result.UNVERIFIED;
+        assert state.observe("people / 2",ready,false,false,false)==LaunchState.Result.CANCELLED;
+        assert state.observe("people / 2",ready,true,true,false)==LaunchState.Result.PERMISSION;
+        assert new LaunchState("people","home / 1").observe("people / 2",java.util.Collections.emptyList(),false,true,true)==LaunchState.Result.UNVERIFIED;
         ExecutionProof actions = new ExecutionProof();
         assert actions.reserve("navigate", "app.one", "On Sale");
         assert actions.reserve("lookup", "app.one", "Express");

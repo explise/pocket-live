@@ -14,6 +14,7 @@ final class PhoneActions {
         return new Intent(Intent.ACTION_VIEW,Uri.parse("https://www.google.com/search?q="+Uri.encode(query)));
     }
     private static String launch(Context c,Intent i,String label){
+        if(label.startsWith("Opening "))return LaunchWatch.open(c,i,label.substring(8));
         c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         return label;
     }
@@ -49,7 +50,7 @@ final class PhoneActions {
                     String pkg=Offline.resolve(c,p.value);
                     Intent app=pkg==null?null:c.getPackageManager().getLaunchIntentForPackage(pkg);
                     if(app==null)return "No compatible app found.";
-                    return launch(c,app,"Opening "+p.value+" · Review any Android prompts yourself.");
+                    return LaunchWatch.open(c,app,p.value);
                 }
                 case "clock":
                     if(p.clock.hour<0 && p.clock.seconds==0)return p.clock.message;

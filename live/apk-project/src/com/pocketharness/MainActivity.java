@@ -499,12 +499,12 @@ public class MainActivity extends Activity {
                 if(p!=null){
                     result=PhoneActions.run(this,p);
                     if(result.equals("No compatible app found.") && app!=null){
-                        try{startActivity(app);result="Opening "+local.substring(5);}
+                        try{result=LaunchWatch.open(this,app,local.substring(5));}
                         catch(RuntimeException ignored){}
                     }
                     clear=!p.kind.equals("error") && !result.equals("No compatible app found.") && (p.clock==null || p.clock.seconds>0 || p.clock.hour>=0);
                 }else if(app!=null){
-                    try{startActivity(app);result="Opening "+local.substring(5);clear=true;}
+                    try{result=LaunchWatch.open(this,app,local.substring(5));clear=true;}
                     catch(RuntimeException e){result="Couldn’t open this app.";}
                 }else if(LiveRules.cancelled(raw)){result="Stopped.";clear=true;}
                 else if(local.startsWith("open "))result="Use the app’s full name.";

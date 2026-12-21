@@ -2027,26 +2027,14 @@ final class LivePanel implements AppAgent.ResultOwner {
             }
             deadline=SystemClock.elapsedRealtime()+5000;
             render("Verified",done,"Opening "+next.app,Collections.emptyList(),i->{});
-            verifyLaunch(pkg,origin,done,0);
-        }
-        void verifyLaunch(String pkg,String origin,String done,int hits){
-            ui.postDelayed(()->{
+            new LaunchWatch(service,pkg,origin,result->{
                 if(!current())return;
-                String w=window();
-                boolean found=w.startsWith(pkg+" / ");
-                if(found && hits>=1){
-                    if(flow!=null){flow.observedApp();flowResult("");}
-                    else idle("");
-                    return;
-                }
-                if(LiveRules.systemPrompt(w)){idle(done+". Android needs your input.");return;}
-                if(SystemClock.elapsedRealtime()>=deadline || (!w.isEmpty() && !found && !w.equals(origin))){
-                    if(flow!=null)flowResult("App launch unverified.");
-                    else idle(done+". Couldn’t verify "+task.next.app+".");
-                    return;
-                }
-                verifyLaunch(pkg,origin,done,found?hits+1:0);
-            },180);
+                String note=LaunchState.message(result,next.app);
+                if(flow!=null){
+                    if(result==LaunchState.Result.READY)flow.observedApp();
+                    flowResult(note);
+                }else idle(done+". "+note);
+            });
         }
         void switchAction(ScreenVector v,long now,boolean expired){
             SwitchGoal goalState=task.setting;
@@ -2936,6 +2924,17 @@ final class LivePanel implements AppAgent.ResultOwner {
             context.tapped(button.label,SystemClock.elapsedRealtime());
         }
         else context.clear();
+        if(pkg!=null && pending.isEmpty()){
+            boolean voice=handsFree();
+            if(voice)expectVoiceApp(pkg);
+            new LaunchWatch(service,pkg,target,result->{
+                if(!rules.current(next) || HarnessService.live!=this)return;
+                if(result!=LaunchState.Result.READY){idle(LaunchState.message(result,a.substring(5)));return;}
+                if(voice)awaitVoiceApp(next,0);
+                else completed(LaunchState.message(result,a.substring(5)));
+            });
+            return;
+        }
         if(pkg!=null && handsFree()){
             expectVoiceApp(pkg);
             awaitVoiceApp(next,0);return;
