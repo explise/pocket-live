@@ -42,6 +42,14 @@ public final class MemoryBookTest {
         ask("Remember that my launch date is Friday");
         ask("Remember that my launch city is Kochi");
         assert ask("What do you remember about launch?").text.startsWith("Which one?");
+        Map<String,String> snapshot=new TreeMap<>(data);
+        assert ask("What did I save about my launch city?").text.equals("launch city · Kochi");
+        assert ask("What have I asked you to remember about my launch date?").text.equals("launch date · Friday");
+        assert ask("What did I ask you to remember about launch?").text.startsWith("Which one?");
+        assert ask("What did I save for my project?").text.equals("project · Nova");
+        for(String unrelated:new String[]{"Atlas","launch country","their launch city","launch city and date","not launch city"})
+            assert ask("What did I save about "+unrelated+"?").text.contains("don’t have"):unrelated;
+        assert data.equals(snapshot);
         int size=data.size();
         for(String s:new String[]{"Forget launch","Forget all memories","Remember my pin is 1234","Remember that my password is demo",
                 "remember that secret is hidden","remember my address is test@example.test","remember phone is 123 456 789",
@@ -52,6 +60,7 @@ public final class MemoryBookTest {
         ask("Forget my project");
         assert ask("Recall project").text.contains("don’t have");
         assert !data.containsKey("project");
+        assert ask("What did I save for my project?").text.contains("don’t have");
         for(int i=0;i<55;i++)ask("remember item "+i+" is blue");
         assert data.size()==40;
         assert ask("remember garden is green").text.contains("full");

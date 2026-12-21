@@ -25,7 +25,7 @@ final class MemoryBook {
     private static final Pattern CHANGE=Pattern.compile("(?i)^(?:update|change) (?:the )?(?:memory (?:for )?)(.{1,70}?) to (.+)$");
     private static final Pattern PERSONAL=Pattern.compile("(?i)^remember (?:that )?I (prefer|like|use|live in|work at|am) (.+)$");
     private static final Pattern ASK=Pattern.compile("(?i)^(?:what(?:'s| is| are)|who(?:'s| is)|when(?:'s| is)|where(?:'s| is)) (.+)$");
-    private static final Pattern FIND=Pattern.compile("(?i)^(?:recall|what do you remember about|show (?:my )?memory (?:for|about)|search (?:my )?memories (?:for|about)) (.+)$");
+    private static final Pattern FIND=Pattern.compile("(?i)^(?:recall|what do you remember about|what did I save (?:about|for)|what (?:have I asked|did I ask) you to remember about|show (?:my )?memory (?:for|about)|search (?:my )?memories (?:for|about)) (.+)$");
     private static final Pattern DRAFT=Pattern.compile("(?i)^(?:draft|write|compose) (?:an? )?(?:email|e-mail|mail) (?:using|from) (?:my |the )?(?:saved )?memory (?:about |for |of )?(.+)$");
     private static String key(String s){
         String label=s.trim().toLowerCase(Locale.ROOT).replaceFirst("^(?:the |my )","");
