@@ -13,6 +13,19 @@ bash offline/device/video/replay.sh
 
 The playback goal must skip the sponsored result and subscription control, search, choose a video and verify playback. The second goal uses a decoded voice transcript to navigate from Browse through Library to History. The third deliberately enters an empty section, backs out, opens Sky atlas, searches for Aurora and reports the visible result. The script checks both fixture events and the assistant's panel. The default provider is scripted.
 
+## Catalog benchmark
+
+After the playback replay, run these from the live directory on the same disposable emulator.
+
+```sh
+python3 -B offline/device/video/test_catalog.py
+python3 -B offline/device/video/catalog_bench.py
+```
+
+The directory contains 50 synthetic titles across five categories and ten shelves. Each run starts at the directory, with shuffled buttons. The scripted planner knows the route. A pass requires the expected panel text, the fixture in the foreground, and a matching final destination event from the fixture. The JSON lines in `build/catalog-oracle.jsonl` measure execution including emulator and test overhead. Preserve results before rebuilding.
+
+With approval to spend OpenCode Go allowance, add `--live` to use Flash Fast for decisions. The host sends only reconstructed synthetic text and the action prompt. The live planner receives the goal and current screen without the answer path. HTTP errors stop the run. Use `--limit 1` for a smoke test. Results go to `build/catalog-live.jsonl`. Neither mode covers third-party apps, speech recognition or the Android network transport.
+
 ## Optional live test
 
 Run `python3 offline/device/video/live_model.py` immediately after a successful replay on the disposable emulator. This uses the host's OPENCODE_API_KEY and allowance. Only allowlisted synthetic fixture labels and goals are reconstructed into text requests. No real phone screens or API key are transferred to the emulator. The host passes replies to the test transport, and the Android app checks and executes the resulting tool calls. This tests model selection and Android execution together. It does not test the Android HTTP stack, screenshots or microphone.
@@ -38,6 +51,6 @@ bash offline/mail/build.sh
 bash offline/device/video/handoff.sh
 ```
 
-Check `build/handoff-evidence/summary.json` and the two destination XML files before rebuilding. The script checks the recipient, subject, exact body, one title occurrence and an offline composer without a Send action. It also tests cancellation, changed content, revoked consent, a window switch, exact-title navigation and a withheld provider response. The last case intentionally waits for the simulated transport to time out.
+Check `build/handoff-evidence/summary.json` and the two destination XML files before rebuilding. The script checks the recipient, subject, exact body, one title occurrence and an offline composer without a Send action. It also tests cancellation, changed content, revoked consent, a window switch, exact-title navigation and a withheld provider response. The replay also checks that numbered options match the visible result order and that a reviewed title appears exactly once in a new board or checklist. The last case intentionally waits for the simulated transport to time out.
 
 A scripted planner asks the question and interprets the ordinal. Spoken turns use injected transcripts. The replay measures Android execution and handoff, leaving speech recognition, real planner decisions and third-party mail behavior unverified.

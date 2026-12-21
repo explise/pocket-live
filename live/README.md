@@ -30,6 +30,10 @@ This preview uses the floating bar, a configured provider and screen text access
 
 Answer a clarification if prompted. Check the result on the review card. **Prepare draft** copies just that title into a local preview with an empty recipient. If the source changes, repeat the search. Enter a recipient, check the body and choose **Open draft** to continue in a mail app. You control sending there.
 
+To keep a result on the phone, try “In Calendar, find Team picnic and put it on a new whiteboard” or “In Calendar, find Team picnic and put it on a new checklist.” Choose the matching **Create board** or **Create checklist** action by voice or touch. Each starts a new document with the approved title. Existing notes stay separate.
+
+When two plausible results appear, the planner can ask a numbered question. You can say “the second one” or answer in your own words. Pocket Live checks the source again before continuing. The planner can revise its next step, and the floating bar can show the current stage. During a floating session it can reuse a recent route in the same app for up to three minutes. The route contains tool names only.
+
 The [offline handoff replay](offline/device/video/README.md#reviewed-email-handoff) uses a test catalog and Demo Mail. Real Calendar and mail clients need separate verification.
 
 ## Optional floating controls
