@@ -124,10 +124,36 @@ public class VideoActivity extends Activity {
         }
         super.onPause();
     }
+    private void catalog(String parent){
+        title(parent);
+        Set<String> choices=new LinkedHashSet<>();
+        try(java.io.BufferedReader reader=new java.io.BufferedReader(
+                new java.io.InputStreamReader(getAssets().open("catalog.txt"),"UTF-8"))){
+            String row;
+            while((row=reader.readLine())!=null){
+                String[] names=row.split("[|]");
+                if(parent.equals("Directory"))choices.add(names[0]);
+                else if(parent.equals(names[0]))choices.add(names[1]);
+                else if(parent.equals(names[1]))
+                    for(int i=2;i<names.length;i++)choices.add(names[i]);
+            }
+        }catch(java.io.IOException missing){throw new IllegalStateException(missing);}
+        if(choices.isEmpty()){
+            android.util.Log.i("FixtureVideo","Destination "+parent);
+            return;
+        }
+        List<String> labels=new ArrayList<>(choices);
+        Collections.shuffle(labels,new Random(getIntent().getIntExtra("seed",0)+parent.hashCode()));
+        for(String next:labels)button(next,()->startActivity(new android.content.Intent(this,VideoActivity.class)
+            .putExtra("catalog",next).putExtra("seed",getIntent().getIntExtra("seed",0))));
+    }
     public void onCreate(Bundle state){
         super.onCreate(state);
         page=new LinearLayout(this);
         page.setPadding(40,240,40,40);page.setOrientation(LinearLayout.VERTICAL);setContentView(page);
+        if(getIntent().hasExtra("catalog")){
+            catalog(getIntent().getStringExtra("catalog"));return;
+        }
         if(getIntent().getBooleanExtra("handoff",false)){
             handoff=true;reverse=getIntent().getBooleanExtra("reverse",false);
             buildHandoffBrowse();return;

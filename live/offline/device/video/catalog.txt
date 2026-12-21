@@ -1,0 +1,10 @@
+Travel|Rail|Night express|Platform map|Train timetable|Luggage rules|Station guide
+Travel|Flights|Flight schedule|Airport shuttle|Cabin baggage|Terminal map|Seat layout
+Kitchen|Baking|Bread recipe|Lemon cake|Berry muffins|Pie crust|Cookie dough
+Kitchen|Drinks|Iced tea|Cold brew|Mango smoothie|Orange juice|Hot chocolate
+Outdoors|Trails|Forest trail|Mountain hike|Waterfall walk|Lake route|Valley trek
+Outdoors|Camping|Tent setup|Packing list|Camp stove|Campsite map|Sleeping bags
+Library|Books|Book club|Reading list|Author index|New novels|Book reviews
+Library|Music|Piano lessons|Guitar chords|Drum patterns|Jazz tracks|Violin tuning
+Science|Astronomy|Star chart|Lunar calendar|Meteor shower|Planet guide|Solar eclipse
+Science|Weather|Rain forecast|Wind speed|Cloud cover|Snow depth|Storm tracker

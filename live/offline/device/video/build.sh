@@ -7,8 +7,9 @@ PLATFORM="$SDK/platforms/android-35/android.jar"
 [[ -f "$PLATFORM" ]] || PLATFORM="$SDK/platforms/android-34/android.jar"
 SRC=offline/device/video
 OUT=$(mktemp -d build/video.XXXXXXXX)
-mkdir "$OUT/classes" "$OUT/dex"
-"$BT/aapt2" link -o "$OUT/base.apk" -I "$PLATFORM" --manifest "$SRC/AndroidManifest.xml" --min-sdk-version 24 --target-sdk-version 34
+mkdir "$OUT/classes" "$OUT/dex" "$OUT/assets"
+cp "$SRC/catalog.txt" "$OUT/assets/"
+"$BT/aapt2" link -A "$OUT/assets" -o "$OUT/base.apk" -I "$PLATFORM" --manifest "$SRC/AndroidManifest.xml" --min-sdk-version 24 --target-sdk-version 34
 javac --release 8 -classpath "$PLATFORM:build/classes:offline/deps/*" -d "$OUT/classes" "$SRC/VideoActivity.java"
 "$BT/d8" --lib "$PLATFORM" --min-api 24 --output "$OUT/dex" "$OUT/classes/com/pocketfixture/video/"*.class
 zip -q -j "$OUT/base.apk" "$OUT/dex/classes.dex"
