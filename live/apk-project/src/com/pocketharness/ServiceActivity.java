@@ -14,13 +14,30 @@ public final class ServiceActivity extends ReviewPage {
     private volatile boolean running;
     private SharedPreferences config;
     private String query="";
+    private LookupRouter.Slot slot;
+    private SharedPreferences primary,secondary;
     static boolean requested(String s){
-        return s.matches("(?i)^(?:(?:connect|manage|disconnect) (?:a |my )?(?:public |connected |mcp )?service|look up .{1,512} (?:with|using) my connected service)[.?!]?$");
+        return LookupRouter.parse(s,false,false)!=null;
     }
     protected void onCreate(Bundle saved){
-        super.onCreate(saved);config=getSharedPreferences(STORE,0);
-        if(request.toLowerCase(Locale.US).startsWith("look up "))
-            query=request.substring(8).replaceFirst("(?i) (?:with|using) my connected service[.?!]?$","");
+        super.onCreate(saved);
+        primary=getSharedPreferences(STORE,0);
+        secondary=getSharedPreferences(STORE+"_secondary",0);
+        LookupRouter route=LookupRouter.parse(request,primary.contains("url"),secondary.contains("url"));
+        if(route==null){finish();return;}
+        query=route.query;
+        select(route.slot);
+    }
+    private void select(LookupRouter.Slot next){
+        if(running)return;
+        slot=next;
+        if(slot==LookupRouter.Slot.ASK){
+            header("Which service?","Select a connection to review. Nothing has been sent.");
+            action("Primary",()->select(LookupRouter.Slot.PRIMARY));
+            action("Secondary",()->select(LookupRouter.Slot.SECONDARY));
+            cancelButton();return;
+        }
+        config=slot==LookupRouter.Slot.PRIMARY?primary:secondary;
         display();
     }
     static void abort(){
@@ -35,13 +52,15 @@ public final class ServiceActivity extends ReviewPage {
         status.setText("Disconnected. No tool is enabled.");
     }
     private void display(){
+        boolean first=slot==LookupRouter.Slot.PRIMARY;
+        String label=first?"Primary":"Secondary";
         String endpoint=config.getString("url","");
         if(endpoint.isEmpty()){
-            header("Connect a public service","Enter an HTTPS MCP endpoint without credentials. Discovery only requests the list of tools.");
+            header(label+" service","Enter an HTTPS MCP endpoint without credentials. Discovery only requests the list of tools.");
             EditText url=field("https://…","");
             action("Find read-only tools",()->start(url.getText().toString().trim(),null,null));
         }else{
-            header("Public lookup",endpoint+"\nAllowed tool · "+config.getString("name","")+"\nOnly the reviewed query will be shared.");
+            header(label+" lookup",endpoint+"\nAllowed tool · "+config.getString("name","")+"\nOnly the reviewed query will be shared.");
             String shownPin=config.getString("pin","");
             String shownName=config.getString("name","");
             EditText input=field("Public query",query);
@@ -57,13 +76,19 @@ public final class ServiceActivity extends ReviewPage {
             });
             action("Disconnect",this::disconnect);
         }
+        action(first?"Manage secondary service":"Manage primary service",()->{
+            if(running)return;
+            query="";
+            select(first?LookupRouter.Slot.SECONDARY:LookupRouter.Slot.PRIMARY);
+        });
         cancelButton();
     }
     private void start(String endpoint,String pin,String text){
         if(running)return;
         abort();int token=revision.get();
         McpLookup client;
-        McpLookup.Guard guard=()->revision.get()==token && !locked() &&
+        SharedPreferences reviewed=config;
+        McpLookup.Guard guard=()->revision.get()==token && !locked() && config==reviewed &&
             (pin==null || (endpoint.equals(config.getString("url","")) && pin.equals(config.getString("pin",""))));
         final LookupApproval approved;
         try{
