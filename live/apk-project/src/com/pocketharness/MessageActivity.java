@@ -21,7 +21,7 @@ public final class MessageActivity extends Activity {
     private LiveStyle style;
     private GoGateway writing;
     private Speech voice;
-    private boolean spoken,opened,checking;
+    private boolean spoken,opened;
     private EditText field(String hint,String text,int type,int limit){
         EditText field=new EditText(this);
         field.setInputType(type);
@@ -148,7 +148,7 @@ public final class MessageActivity extends Activity {
     private void stopVoice(){if(voice!=null){voice.cancel();voice=null;}}
     private void handoff(){
         stopVoice();
-        if(locked() || writing!=null || opened || checking || isFinishing())return;
+        if(locked() || writing!=null || opened || isFinishing())return;
         String content=body.getText().toString().trim();
         if(content.isEmpty()){body.setError("Enter a message");return;}
         String phone=number==null?"":number.getText().toString().trim();
@@ -158,25 +158,13 @@ public final class MessageActivity extends Activity {
             number.setError("Choose one number before opening Messages.");return;
         }
         if(request.hasExtra("origin")){
-            checking=true;open.setEnabled(false);
-            HarnessService service=HarnessService.current();
-            String origin=request.getStringExtra("origin");
-            new Thread(()->{
-                RowReader rows=service==null?null:RowReader.read(service,origin);
-                VisibleValue value=rows==null?null:VisibleValue.find(new VisibleValue.Query(
-                    request.getStringExtra("field"),request.getStringExtra("subject")),rows.rows);
-                runOnUiThread(()->{
-                    checking=false;open.setEnabled(true);
-                    if(isFinishing() || isDestroyed() || locked() || !hasWindowFocus())return;
-                    if(value==null || value.index<0 || !value.evidence.equals(request.getStringExtra("evidence"))
-                            || SystemClock.elapsedRealtime()>=request.getLongExtra("until",0)
-                            || service!=HarnessService.current()){
-                        status.setText("Source changed or expired. Check it again. Nothing opened.");return;
-                    }
-                    if(content.equals(body.getText().toString().trim()) && phone.equals(number.getText().toString().trim()))
-                        launch(phone,content);
-                });
-            }).start();
+            LivePanel panel=HarnessService.live;
+            if(panel==null || SystemClock.elapsedRealtime()>=request.getLongExtra("until",0)){
+                status.setText("Source expired. Check it again. Nothing opened.");return;
+            }
+            opened=true;
+            finish();
+            panel.reviewedSms(request,phone,content);
             return;
         }
         launch(phone,content);

@@ -3164,4 +3164,38 @@ final class LivePanel implements AppAgent.ResultOwner {
             });
         });
     }
+    // The SMS dialog can obscure its source. Wait for it to close, then verify the original window.
+    void reviewedSms(Intent review,String number,String body){
+        int ticket=sessionPrepare(false);
+        sessionWorking("Message review","Rechecking the source");
+        ui.postDelayed(()->verifySms(ticket,review,number,body,0),320);
+    }
+    private void verifySms(int ticket,Intent review,String number,String body,int retry){
+        if(!rules.current(ticket) || HarnessService.live!=this)return;
+        String source=review.getStringExtra("origin"),active=window();
+        if(locked() || HarnessService.current()!=service || SystemClock.elapsedRealtime()>=review.getLongExtra("until",0)){
+            idle("Source expired. Nothing opened.");return;
+        }
+        if(retry<8 && (active.isEmpty() || active.startsWith(service.getPackageName()+" / "))){
+            ui.postDelayed(()->verifySms(ticket,review,number,body,retry+1),150);return;
+        }
+        if(!source.equals(active)){idle("Source changed. Nothing opened.");return;}
+        READS.execute(()->{
+            RowReader page=RowReader.read(service,source);
+            VisibleValue value=page==null?null:VisibleValue.find(new VisibleValue.Query(
+                review.getStringExtra("field"),review.getStringExtra("subject")),page.rows);
+            ui.post(()->{
+                if(!rules.current(ticket) || HarnessService.live!=this)return;
+                if(value==null || value.index<0 || !value.evidence.equals(review.getStringExtra("evidence"))
+                    || !DetailText.current(source,window(),review.getLongExtra("until",0),SystemClock.elapsedRealtime())
+                    || locked() || HarnessService.current()!=service){
+                    idle("Source changed. Nothing opened.");return;
+                }
+                try{
+                    service.startActivity(AssistantActions.compose("sms",number,body).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                    idle("Review in Messages. Nothing sent.");
+                }catch(RuntimeException denied){idle("Couldn’t open Messages.");}
+            });
+        });
+    }
 }
