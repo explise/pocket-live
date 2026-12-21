@@ -56,6 +56,11 @@ final class AgentSession {
         return advance(State.ASKING);
     }
 
+    synchronized long waitMillis(Ticket ticket) {
+        if (!current(ticket) || state != State.ASKING) return 0;
+        return Math.min(deadline, hardStop) - last;
+    }
+
     synchronized Ticket answer(Ticket ticket, String text) {
         if (!current(ticket) || state != State.ASKING || blank(text)) return null;
         constraints += (constraints.isEmpty() ? "" : "\n") + text.trim();

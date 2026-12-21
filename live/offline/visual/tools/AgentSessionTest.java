@@ -48,6 +48,7 @@ public final class AgentSessionTest {
         Ticket t = s.begin("Test", false);
         clock.ms = 80000;
         Ticket q = s.ask(t, "Which day?");
+        assert s.waitMillis(q)==90000;
         clock.ms += 89999;
         t = s.answer(q, "today");
         clock.ms += 9999;
@@ -57,6 +58,13 @@ public final class AgentSessionTest {
         t = s.begin("Test", false);
         clock.ms--;
         assert !s.current(t) && s.state() == State.EXPIRED;
+        t = s.begin("Draft", true);
+        clock.ms += 80000;
+        q = s.ask(t, "Which title?");
+        assert s.waitMillis(q)==10000;
+        clock.ms += 10000;
+        assert s.waitMillis(q)==0 && s.state()==State.EXPIRED;
+        assert s.answer(q,"too late")==null;
         for (int seed = 0; seed < 100; seed++) {
             List<Ticket> obsolete = new ArrayList<>();
             Ticket first = s.begin("First", false);

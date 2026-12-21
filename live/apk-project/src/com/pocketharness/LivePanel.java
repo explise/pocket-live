@@ -1267,7 +1267,9 @@ final class LivePanel implements AppAgent.ResultOwner {
         reviewScope=null;
         AgentSession.State reason=locked()?AgentSession.State.LOCKED:
             reviewProvider!=null && !reviewConsentCurrent(reviewProvider)?
-                AgentSession.State.PROVIDER_CHANGED:AgentSession.State.CANCELLED;
+                AgentSession.State.PROVIDER_CHANGED:
+            taskRun!=null && taskRun.stage()==TaskRun.Stage.EXPIRED?
+                AgentSession.State.EXPIRED:AgentSession.State.CANCELLED;
         agentSession.end(agentSession.ticket(),reason);
         reviewTicket=null;
         boolean hadVoice=reviewVoiceTicket!=0;

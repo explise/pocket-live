@@ -148,7 +148,7 @@ final class AppAgent {
         questionWindow=screen.window;
         remaining=Math.max(1,deadline-SystemClock.elapsedRealtime());
         ui.removeCallbacks(timeout);
-        ui.postDelayed(answerTimeout,90000);
+        ui.postDelayed(answerTimeout,panel.agentSession.waitMillis(ticket));
         panel.askForDetail(this,spoken);
     }
 
