@@ -21,7 +21,7 @@ public final class MessageActivity extends Activity {
     private LiveStyle style;
     private GoGateway writing;
     private Speech voice;
-    private boolean spoken;
+    private boolean spoken,opened,checking;
     private EditText field(String hint,String text,int type,int limit){
         EditText field=new EditText(this);
         field.setInputType(type);
@@ -64,6 +64,11 @@ public final class MessageActivity extends Activity {
         title.setTypeface(style.font(true));page.addView(title);
         status=style.label(sms?"Choose a number here or in Messages.":"Choose the chat in "+app+". Nothing sent.",15,0xffabead6);
         status.setPadding(0,style.dp(8),0,pad);page.addView(status);
+        if(i.hasExtra("source")){
+            page.addView(style.label(i.getStringExtra("source"),16,-1));
+            if(!AssistantRequest.number(name))
+                status.setText(name.isEmpty()?"Choose one contact or enter a number.":"Which "+name+"? Choose one number in Contacts or enter it.");
+        }
         if(sms){
             LinearLayout row=new LinearLayout(this);
             number=field("Phone number",AssistantRequest.number(name)?name:"",InputType.TYPE_CLASS_PHONE,32);
@@ -143,13 +148,44 @@ public final class MessageActivity extends Activity {
     private void stopVoice(){if(voice!=null){voice.cancel();voice=null;}}
     private void handoff(){
         stopVoice();
-        if(locked() || writing!=null)return;
+        if(locked() || writing!=null || opened || checking || isFinishing())return;
         String content=body.getText().toString().trim();
         if(content.isEmpty()){body.setError("Enter a message");return;}
         String phone=number==null?"":number.getText().toString().trim();
         if(!phone.isEmpty() && !AssistantRequest.number(phone)){number.setError("Check the number");return;}
+        Intent request=getIntent();
+        if(request.hasExtra("source") && phone.isEmpty()){
+            number.setError("Choose one number before opening Messages.");return;
+        }
+        if(request.hasExtra("origin")){
+            checking=true;open.setEnabled(false);
+            HarnessService service=HarnessService.current();
+            String origin=request.getStringExtra("origin");
+            new Thread(()->{
+                RowReader rows=service==null?null:RowReader.read(service,origin);
+                VisibleValue value=rows==null?null:VisibleValue.find(new VisibleValue.Query(
+                    request.getStringExtra("field"),request.getStringExtra("subject")),rows.rows);
+                runOnUiThread(()->{
+                    checking=false;open.setEnabled(true);
+                    if(isFinishing() || isDestroyed() || locked() || !hasWindowFocus())return;
+                    if(value==null || value.index<0 || !value.evidence.equals(request.getStringExtra("evidence"))
+                            || SystemClock.elapsedRealtime()>=request.getLongExtra("until",0)
+                            || service!=HarnessService.current()){
+                        status.setText("Source changed or expired. Check it again. Nothing opened.");return;
+                    }
+                    if(content.equals(body.getText().toString().trim()) && phone.equals(number.getText().toString().trim()))
+                        launch(phone,content);
+                });
+            }).start();
+            return;
+        }
+        launch(phone,content);
+    }
+    private void launch(String phone,String content){
+        if(opened || isFinishing())return;
         try{
             startActivity(AssistantActions.compose(channel,phone,content));
+            opened=true;
             finish();
         }catch(ActivityNotFoundException | SecurityException e){status.setText("No compatible app found. Your draft is still here.");}
     }

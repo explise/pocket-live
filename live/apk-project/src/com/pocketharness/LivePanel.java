@@ -3013,7 +3013,7 @@ final class LivePanel implements AppAgent.ResultOwner {
             this.window=window;this.query=q;this.answer=answer;until=SystemClock.elapsedRealtime()+60000;
         }
         boolean valid(String current){
-            return current.equals(window) && SystemClock.elapsedRealtime()<until;
+            return DetailText.current(window,current,until,SystemClock.elapsedRealtime());
         }
     }
     private DetailLookup detailLookup;
@@ -3022,6 +3022,14 @@ final class LivePanel implements AppAgent.ResultOwner {
         DetailLookup prior=detailLookup;
         detailLookup=null;
         if(locked())return false;
+        DetailText sms=DetailText.parse(text);
+        if(sms!=null){
+            if(prior==null || !prior.valid(window()) || !sms.matches(prior.answer)){
+                idle("Check one visible value and specify a single recipient first.");return true;
+            }
+            reviewValue(prior,sms.to,prior.answer.value,spoken);
+            return true;
+        }
         boolean show=text.matches("(?i)(?:show|mark|highlight|point (?:it )?out)(?: me)? (?:the |that |its )?(?:source|row|result|it)[.!]?");
         VisibleValue.Query query=show && prior!=null?prior.query:VisibleValue.Query.parse(text);
         if(show && prior==null){idle("Ask for the value again to see its source.");return true;}
@@ -3047,5 +3055,25 @@ final class LivePanel implements AppAgent.ResultOwner {
             });
         });
         return true;
+    }
+    private void reviewValue(DetailLookup value,String recipient,String body,boolean spoken){
+        int token=sessionPrepare(spoken);
+        sessionWorking("Text message","Checking the source");
+        READS.execute(()->{
+            RowReader page=RowReader.read(service,value.window);
+            boolean same=page!=null && VisibleValue.find(value.query,page.rows).same(value.answer);
+            ui.post(()->{
+                if(!rules.current(token))return;
+                if(!same || !value.valid(window()) || locked()){idle("The source changed. Nothing opened.");return;}
+                idle("");
+                Intent review=new Intent(service,MessageActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    .putExtra("channel","sms").putExtra("recipient",recipient).putExtra("body",body)
+                    .putExtra("spoken",spoken).putExtra("source",value.answer.answer())
+                    .putExtra("origin",value.window).putExtra("until",value.until)
+                    .putExtra("field",value.query.field).putExtra("subject",value.query.subject)
+                    .putExtra("evidence",value.answer.evidence);
+                try{service.startActivity(review);}catch(RuntimeException e){idle("Can’t open message review.");}
+            });
+        });
     }
 }
