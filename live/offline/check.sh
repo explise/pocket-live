@@ -32,3 +32,6 @@ java -ea -cp build/tests com.pocketharness.live.ProviderStreamTest
 bash offline/speech/check-streaming.sh
 javac --release 8 -d build/tests apk-project/src/com/pocketharness/EnglishLocale.java offline/speech/EnglishLocaleTest.java
 java -ea -cp build/tests com.pocketharness.live.EnglishLocaleTest
+if [[ "${POCKET_MCP_LOOPBACK:-0}" = 1 ]]; then
+    bash offline/visual/check-mcp-loopback.sh
+fi
