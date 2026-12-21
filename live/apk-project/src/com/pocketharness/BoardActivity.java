@@ -87,7 +87,11 @@ public final class BoardActivity extends Activity {
     static void fromReviewedTitle(Context context,String title,boolean checklist){
         context.startActivity(new Intent(context,BoardActivity.class)
             .putExtra("mode",(checklist?BoardNotes.Request.NEW_LIST:BoardNotes.Request.CREATE).name())
-            .putExtra("reviewedTitle",title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            // NEW_TASK alone can foreground a previous board and drop the new extras.
+            // Each accepted title belongs to a fresh document, saved in the board picker.
+            .putExtra("reviewedTitle",title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+                | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS));
     }
 
     @Override protected void onCreate(Bundle state){
