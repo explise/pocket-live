@@ -29,6 +29,12 @@ public final class ActionGateTest {
         }
         for (String tool : new String[]{"send","prepare_draft","pay","delete","manual","permission","TAP","",null})
             check(false,tool,"","","Home","Home");
+        for (String field : new String[]{"Recipient","Recipients","To","To: Alex","Cc","Ｂｃｃ： Sam","Email address"}) {
+            check(false,"tap","n1","","Home",field);
+            check(false,"tap","n1","",field,"Home");
+            check(false,"search","n1","Alex","Search",field);
+        }
+        check(true,"tap","n1","","To the moon","To the moon");
         check(false,"tap","n1","approved","Home","Home");
         check(false,"tap","","","Home","Home");
         check(false,"scroll","","left","","");
@@ -51,6 +57,8 @@ public final class ActionGateTest {
         deny(73,4,"prepare_draft","email","Blue ",110);
         deny(73,4,"prepare_draft","email","Blue",120);
         deny(73,4,"prepare_draft","email","Blue",99);
+        deny(73,4,"prepare_draft","email","To: Sam\nBlue",110);
+        deny(73,4,"prepare_draft","mailto:sam@example.invalid","Blue",110);
         assert ActionGate.reviewed(73,4,"send","email","Blue",100,20) == null;
         ActionGate.Approval approval = approved();
         assert consume(approval);

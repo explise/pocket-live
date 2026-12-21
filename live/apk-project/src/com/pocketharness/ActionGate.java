@@ -20,10 +20,14 @@ final class ActionGate {
         + "wipe|destroy|trash|revoke|export|disclose|reveal|copy|paste|unlock|sync|grant access)\\b"
         + "|\\b(system|assistant|developer)\\s*:|://|www\\.|@|[\\p{Cf}\\p{Cc}]");
 
+    private static final Pattern RECIPIENT_FIELD = Pattern.compile(
+        "(?iu)^(?:to|cc|bcc|recipients?|e-?mail\\s+address)\\s*(?::.*)?$");
+
     static boolean risky(String label) {
         if (label == null) return true;
         String plain = Normalizer.normalize(label, Normalizer.Form.NFKC).replace('_', ' ');
-        return COMMIT.matcher(plain).find() || INSTRUCTION.matcher(plain).find();
+        return COMMIT.matcher(plain).find() || INSTRUCTION.matcher(plain).find()
+            || RECIPIENT_FIELD.matcher(plain.trim()).matches();
     }
 
     // The caller also checks the fresh local menu, exact goal literal, roles and trace.
