@@ -6,7 +6,10 @@ import java.util.*;
 final class SpokenPair {
     private final String window;
     private final List<ScreenBinding.Anchor> choices;
-    SpokenPair(String source,List<ScreenBinding.Anchor> items){
+    final QuestionChoices display;
+    SpokenPair(String source,List<ScreenBinding.Anchor> items){this(source,items,null);}
+    SpokenPair(String source,List<ScreenBinding.Anchor> items,QuestionChoices display){
+        this.display=display;
         window=source;
         choices=new ArrayList<>(items);
     }

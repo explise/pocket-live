@@ -138,6 +138,7 @@ final class AppAgent {
 
     boolean waiting(){return !cancelled && !question.isEmpty();}
     String question(){return question;}
+    QuestionChoices choices(){return options==null?null:options.display;}
     boolean sameSource(){
         return current() && questionWindow.equals(ScreenCapture.activeWindow(service))
             && ScreenCapture.unsafeWindow(service,questionWindow)==null;

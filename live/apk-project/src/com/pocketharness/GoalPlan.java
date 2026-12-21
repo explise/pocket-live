@@ -63,11 +63,10 @@ final class GoalPlan {
                 options.add(anchor);
                 labels.add(label);
             }
-            if(labels.get(0).equalsIgnoreCase(labels.get(1)))throw new VisualJson.Error("duplicate");
-            // Keep the numbered order in the question for voice replies like "the second one".
-            String line=prompt.substring(0,prompt.length()-1)+" — 1. "+labels.get(0)+" or 2. "+labels.get(1)+"?";
+            QuestionChoices choicesView=new QuestionChoices(prompt,labels);
+            String line=choicesView.line;
             if(!goal.clarifications.accepts(line))throw new VisualJson.Error("unsafe choices");
-            return new Reply(plan,new AgentStep("ask","",line),new SpokenPair(screen.window,options));
+            return new Reply(plan,new AgentStep("ask","",line),new SpokenPair(screen.window,options,choicesView));
         }
         AgentStep step=AgentStep.parseTool(root,goal,screen,trace.canBack());
         if(!menu.permits(step))return new Reply(null,null);

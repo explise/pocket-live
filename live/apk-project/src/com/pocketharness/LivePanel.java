@@ -1145,7 +1145,32 @@ final class LivePanel implements AppAgent.ResultOwner {
     void showQuestion(boolean focus,String note){
         if(!answering())return;
         compose(focus,note);
-        message.setText(appAgent.question());
+        AppAgent owner=appAgent;
+        QuestionChoices choices=owner.choices();
+        if(choices==null || !choices.line.equals(owner.question())){
+            message.setText(owner.question());
+        }else{
+            AgentSession.Ticket ticket=agentSession.ticket();
+            android.text.SpannableString line=new android.text.SpannableString(choices.line);
+            for(int i=0;i<2;i++){
+                final String answer=i==0?"first":"second";
+                line.setSpan(new android.text.style.ClickableSpan(){
+                    @Override public void updateDrawState(android.text.TextPaint paint){
+                        paint.setColor(0xffa5efdd);
+                        paint.setUnderlineText(true);
+                    }
+                    @Override public void onClick(View ignored){
+                        if(owner!=appAgent || !answering() || !agentSession.current(ticket)
+                                || owner.choices()!=choices || !owner.sameSource() || !choices.claim())return;
+                        questionTurn++;stopLocalSpeech();stopVoice();defocus();fieldText("");
+                        owner.answer(answer,false);
+                    }
+                },i==0?choices.first:choices.second,i==0?choices.separator:line.length()-1,
+                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            message.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+            message.setText(line);
+        }
         message.scrollTo(0,0);
         message.setVisibility(View.VISIBLE);
         field.setHint(dictating?"Speak now…":"Your answer");
@@ -1185,6 +1210,10 @@ final class LivePanel implements AppAgent.ResultOwner {
     private int reset() {
         agentSession.end(agentSession.ticket(),AgentSession.State.CANCELLED);
         reviewTicket=null;
+        if(message.getMovementMethod() instanceof android.text.method.LinkMovementMethod){
+            message.setText("");
+            message.setMovementMethod(new android.text.method.ScrollingMovementMethod());
+        }
         listScan=null;
         pulse.mode(LivePulse.Mode.OFF);
         if(appAgent!=null){
