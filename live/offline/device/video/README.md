@@ -54,3 +54,21 @@ bash offline/device/video/handoff.sh
 Check `build/handoff-evidence/summary.json` and the two destination XML files before rebuilding. The script checks the recipient, subject, exact body, one title occurrence and an offline composer without a Send action. It also tests cancellation, changed content, revoked consent, a window switch, exact-title navigation and a withheld provider response. The replay also checks that numbered options match the visible result order and that a reviewed title appears exactly once in a new board or checklist. The last case intentionally waits for the simulated transport to time out.
 
 A scripted planner asks the question and interprets the ordinal. Spoken turns use injected transcripts. The replay measures Android execution and handoff, leaving speech recognition, real planner decisions and third-party mail behavior unverified.
+
+## Questions and interrupted searches
+
+After replay.sh on the same disposable PocketLiveQA device, run these tests in order.
+
+```sh
+bash offline/device/video/clarify.sh
+bash offline/device/video/context.sh
+bash offline/device/video/hands-free.sh
+bash offline/device/video/session.sh
+bash offline/device/video/pause.sh
+```
+
+The hands-free check exercises recorder state with simulated recognition results. The session check creates and closes the live bar while the service remains bound. The pause check temporarily disables the test service, force-stops the package, verifies a different process starts and explicitly resumes the search. It expects one successful resume and rejects a second attempt.
+
+Say or type “Pause task” while answering the first clarification for an eligible public search. Use “Resume task” in the same app within ten minutes or “Delete paused task” to discard it. The record contains the public category, package, provider scope and issue time. It excludes conversation text, answers, screen captures and approvals. Resuming consumes the record before planning. Changing provider or app invalidates it.
+
+To exercise reviewed transfers separately, build the demo mail destination with `bash offline/mail/build.sh` and run `bash offline/device/video/handoff.sh`. This test resets the disposable fixture apps. Its evidence stays under `build/handoff-evidence`.
