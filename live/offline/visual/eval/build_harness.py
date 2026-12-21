@@ -33,6 +33,31 @@ assert "</application>" in manifest
 for name in ("TestHook.java", "HarnessTransport.java"):
     shutil.copy(EVAL / name, out / "src/com/pocketharness" / name)
 
+# Only the disposable fixture surfaces its own visible review status. Keep secure windows intact.
+if "--video-fixture" in sys.argv:
+    review = out / "src/com/pocketharness/ReviewPage.java"
+    text = review.read_text()
+    marker = "    LiveStyle style;"
+    assert text.count(marker) == 1
+    review.write_text(text.replace(marker, """    static java.lang.ref.WeakReference<ReviewPage> currentReview;
+    protected void onResume(){
+        super.onResume();currentReview=new java.lang.ref.WeakReference<>(this);
+    }
+    protected void onPause(){
+        currentReview=null;super.onPause();
+    }
+    static String visibleStatus(){
+        ReviewPage p=currentReview==null?null:currentReview.get();
+        if(p==null || !p.hasWindowFocus() || p.status==null || !p.status.isShown())return "";
+        return p.status.getText().toString();
+    }
+""" + marker))
+    hook = out / "src/com/pocketharness/TestHook.java"
+    text = hook.read_text()
+    marker = "JSONObject state = new JSONObject();"
+    assert text.count(marker) == 1
+    hook.write_text(text.replace(marker, marker+'\n        state.put("review", ReviewPage.visibleStatus());'))
+
 # Route the session's default transport to the scripted harness.
 session = out / "src/com/pocketharness/VisualSession.java"
 text = session.read_text()
