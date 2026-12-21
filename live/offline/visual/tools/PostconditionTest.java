@@ -32,6 +32,14 @@ public final class PostconditionTest {
         AgentStep exact=lookup.visibleLookup(after);
         assert exact!=null && exact.tool.equals("finish") && exact.dispatchable(lookup,after,new AgentTrace());
         assert lookup.visibleLookup(before)==null;
+        AppGoal lookUp=AppGoal.route("Open Gallery and look up Aurora",true);
+        assert lookUp.visibleLookup(after).dispatchable(lookUp,after,new AgentTrace());
+        assert lookUp.visibleLookup(before)==null;
+        assert lookUp.visibleLookup(s("duplicates",a("n1","Aurora",false),a("n2","Aurora",false)))==null;
+        assert AppGoal.route("Open Gallery and look up Aurora and leave",true).visibleLookup(after)==null;
+        assert AppGoal.foreground("Locate Aurora",true).visibleLookup(after)!=null;
+        assert AppGoal.foreground("Tap find Aurora",true).visibleLookup(after)==null;
+        assert AppGoal.foreground("Tap Aurora",true).visibleLookup(after)==null;
         assert lookup.visibleLookup(s("partial",a("n1","Aurora forecast",false)))==null;
         assert lookup.visibleLookup(s("mixed",a("n1","Aurora",false),a("n2","aurora",true)))==null;
         assert lookup.visibleLookup(new ScreenBinding("t","go",1,"app / 1","d",1,100,after.anchors,false,false,false,true))==null;

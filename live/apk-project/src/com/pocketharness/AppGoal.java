@@ -169,9 +169,12 @@ final class AppGoal {
     }
 
     private String lookupTarget(){
-        if(media || draftResult || image!=null || !clarifications.context().isEmpty()
-                || !topic.matches("(?i)(?:find|locate|look for|search for) .+"))return "";
-        return PlannerRoute.target(topic);
+        if(media || draftResult || image!=null || !clarifications.context().isEmpty())return "";
+        // Foreground topics have already lost their verb. Never infer a lookup
+        // from the label of a control the user explicitly asked to tap.
+        String objective="this app".equals(app)?request.trim():topic;
+        if(!objective.matches("(?i)(?:please )?(?:find|locate|look for|look up|search for) .+"))return "";
+        return PlannerRoute.target(objective.replaceFirst("(?i)^(please )?look up ","$1look for "));
     }
 
     boolean exactLookup(String label){
