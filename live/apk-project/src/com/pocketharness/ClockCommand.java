@@ -8,9 +8,13 @@ final class ClockCommand {
     final int hour, minute, seconds;
     enum Schedule { ONCE, WEEKDAYS, WEEKENDS, DAILY }
     final Schedule schedule;
-    final String message;
+    final String message, label;
+    ClockCommand named(String name){return new ClockCommand(hour,minute,seconds,schedule,message,name);}
     private ClockCommand(int h,int m,int s,Schedule days,String label){
-        hour=h; minute=m; seconds=s; schedule=days; message=label;
+        this(h,m,s,days,label,"");
+    }
+    private ClockCommand(int h,int m,int s,Schedule days,String message,String name){
+        hour=h; minute=m; seconds=s; schedule=days; this.message=message;label=name;
     }
     private static ClockCommand error(String label){
         return new ClockCommand(-1,0,0,Schedule.ONCE,label);

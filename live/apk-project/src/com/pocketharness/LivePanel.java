@@ -72,7 +72,9 @@ final class LivePanel implements AppAgent.ResultOwner {
     private View replyView;
     private String awaiting="",replyWindow="";
     private long replyUntil;
+    private final AlarmQuestion alarmQuestion=new AlarmQuestion();
     private void forgetQuestion(){
+        alarmQuestion.clear();
         awaiting="";
         replyWindow="";
         replyUntil=0;
@@ -980,6 +982,38 @@ final class LivePanel implements AppAgent.ResultOwner {
                 idle("");visualSession.beginUtterance(text,spoken);return;
             }
             appAgent.answer(text,spoken);
+            return;
+        }
+        if(alarmQuestion.pending()){
+            ClockCommand answer=alarmQuestion.take(text,Calendar.getInstance(),SystemClock.elapsedRealtime());
+            if(answer!=null){
+                if(locked() || replyWindow.isEmpty() || !replyWindow.equals(window())){
+                    idle("Screen changed. Alarm cancelled.");return;
+                }
+                forgetQuestion();
+                completed(PhoneActions.run(service,PhoneCommand.clock(answer)));return;
+            }
+        }
+        if(alarmQuestion.offer(text,Calendar.getInstance(),SystemClock.elapsedRealtime())){
+            reset();stopLocalSpeech();stopVoice();
+            replyWindow=window();awaiting="";
+            String prompt=alarmQuestion.prompt();
+            int ticket=++questionTurn;
+            compose(false,prompt);
+            message.setText(prompt);message.setVisibility(View.VISIBLE);layout();
+            ui.postDelayed(()->{
+                if(ticket==questionTurn && alarmQuestion.pending())idle("Alarm request expired.");
+            },60000);
+            if(spoken){
+                localVoice=new BoardVoice(service,ok->{
+                    if(ticket!=questionTurn || !alarmQuestion.pending() || HarnessService.live!=this)return;
+                    stopLocalSpeech();
+                    if(ok && !editing && !dictating && replyWindow.equals(window()) &&
+                        service.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED)
+                        startVoice();
+                });
+                localVoice.say(prompt,null);
+            }
             return;
         }
         if(!awaiting.isEmpty() && SystemClock.elapsedRealtime()<replyUntil &&

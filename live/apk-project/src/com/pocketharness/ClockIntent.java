@@ -12,6 +12,7 @@ final class ClockIntent {
         request.putExtra(AlarmClock.EXTRA_SKIP_UI,true);
         if(c.seconds>0) request.putExtra(AlarmClock.EXTRA_LENGTH,c.seconds);
         else {
+            if(!c.label.isEmpty())request.putExtra(AlarmClock.EXTRA_MESSAGE,c.label);
             request.putExtra(AlarmClock.EXTRA_HOUR,c.hour);
             request.putExtra(AlarmClock.EXTRA_MINUTES,c.minute);
             if(c.schedule==ClockCommand.Schedule.WEEKDAYS) request.putIntegerArrayListExtra(AlarmClock.EXTRA_DAYS,

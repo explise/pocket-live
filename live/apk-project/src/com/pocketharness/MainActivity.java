@@ -17,6 +17,7 @@ public class MainActivity extends Activity {
     private static final ExecutorService WORK=Executors.newSingleThreadExecutor();
     private LiveStyle style;
     private BoardVoice memoryVoice;
+    private final AlarmQuestion alarmQuestion=new AlarmQuestion();
     private void stopMemorySpeech(){
         if(memoryVoice!=null){memoryVoice.close();memoryVoice=null;}
     }
@@ -337,6 +338,34 @@ public class MainActivity extends Activity {
         clearAnswer();
         MarkorFlow.cancel();
         stopMemorySpeech();
+        String alarmText=input.command();
+        long now=SystemClock.elapsedRealtime();
+        ClockCommand answer=alarmQuestion.take(alarmText,Calendar.getInstance(),now);
+        if(answer!=null){
+            input.replace("");
+            response.setText(PhoneActions.run(this,PhoneCommand.clock(answer)));
+            return;
+        }
+        if(alarmQuestion.offer(alarmText,Calendar.getInstance(),now)){
+            input.replace("");
+            String prompt=alarmQuestion.prompt();
+            response.setText(prompt);
+            int ticket=++generation;
+            input.postDelayed(()->{
+                if(ticket==generation && alarmQuestion.pending()){
+                    alarmQuestion.clear();response.setText("Alarm request expired.");
+                }
+            },60000);
+            if(spoken){
+                memoryVoice=new BoardVoice(this,ok->{
+                    if(ticket!=generation || !active || !alarmQuestion.pending())return;
+                    stopMemorySpeech();
+                    if(ok && input.command().isEmpty())listen();
+                });
+                memoryVoice.say(prompt,null);
+            }
+            return;
+        }
         if(RecentTurns.clearCommand(Hybrid.strip(input.command()))){
             if(HarnessService.live!=null)HarnessService.live.clearConversation();
             input.replace("");response.setText("Conversation cleared.");return;
@@ -499,7 +528,7 @@ public class MainActivity extends Activity {
         }
         hideKeyboard();response.setText("Starting microphone…");
         if(speech!=null || !active)return;
-        if(HarnessService.isEnabled() && input.command().isEmpty()){
+        if(!alarmQuestion.pending() && HarnessService.isEnabled() && input.command().isEmpty()){
             if(HarnessService.live==null)HarnessService.startLive();
             if(HarnessService.live!=null){
                 response.setText("Hands-free · Say “stop” to finish");
@@ -528,7 +557,7 @@ public class MainActivity extends Activity {
     }
     @Override public void onBackPressed(){if(speech!=null)cancelVoice();else super.onBackPressed();}
     @Override protected void onSaveInstanceState(Bundle state){super.onSaveInstanceState(state);state.putString("draft",input.command());}
-    @Override protected void onPause(){stopMemorySpeech();active=false;generation++;busy=false;cancelVoice();super.onPause();}
+    @Override protected void onPause(){alarmQuestion.clear();stopMemorySpeech();active=false;generation++;busy=false;cancelVoice();super.onPause();}
     @Override protected void onResume(){
         super.onResume();DeviceMemory.migrate(this);active=true;refresh();ai.setText(Hybrid.label(this));
         overlay.setText(HarnessService.live==null?"Float over apps":"Close floating bar");
