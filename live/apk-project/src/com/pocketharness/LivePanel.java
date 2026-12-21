@@ -1508,7 +1508,7 @@ final class LivePanel implements AppAgent.ResultOwner {
                 MailDraft preview=MailDraft.review("","Result",label);
                 DraftActivity.launchReview(service,preview.name,preview.subject,preview.body,voiced);
             }else if(destination==AppGoal.Destination.BOARD || destination==AppGoal.Destination.LIST){
-                BoardActivity.fromReviewedTitle(service,label,destination==AppGoal.Destination.LIST);
+                BoardActivity.fromReviewedTitle(service,label,destination==AppGoal.Destination.LIST,taskStartedAt+TaskRun.TTL_MS);
             }else{agentSession.end(reviewTicket,AgentSession.State.FAILED);idle("Destination unavailable.");return;}
             agentSession.end(reviewTicket,AgentSession.State.COMPLETED);
         }catch(RuntimeException blocked){

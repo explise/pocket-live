@@ -84,14 +84,17 @@ public final class BoardActivity extends Activity {
         try{c.startActivity(intent);HarnessService.stopLive();return true;}
         catch(ActivityNotFoundException|SecurityException unavailable){return false;}
     }
-    static void fromReviewedTitle(Context context,String title,boolean checklist){
-        context.startActivity(new Intent(context,BoardActivity.class)
+    static void fromReviewedTitle(Context context,String title,boolean checklist,long deadline){
+        String token=BoardHandoff.offer(title,context.getPackageName(),checklist,SystemClock.elapsedRealtime(),deadline);
+        new Handler(Looper.getMainLooper()).postDelayed(()->BoardHandoff.revoke(token),15000);
+        try{context.startActivity(new Intent(context,BoardActivity.class)
             .putExtra("mode",(checklist?BoardNotes.Request.NEW_LIST:BoardNotes.Request.CREATE).name())
             // NEW_TASK alone can foreground a previous board and drop the new extras.
             // Each accepted title belongs to a fresh document, saved in the board picker.
-            .putExtra("reviewedTitle",title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+            .putExtra("handoff",token).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_NEW_DOCUMENT | Intent.FLAG_ACTIVITY_MULTIPLE_TASK
-                | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS));
+                | Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS));}
+        catch(RuntimeException error){BoardHandoff.revoke(token);throw error;}
     }
 
     @Override protected void onCreate(Bundle state){
@@ -119,7 +122,14 @@ public final class BoardActivity extends Activity {
         if(state!=null)board.checklist=state.getBoolean("list");
         else if(mode==BoardNotes.Request.NEW_LIST || mode==BoardNotes.Request.SHOW_LIST || mode==BoardNotes.Request.RESUME_LIST)board.checklist=true;
         if(lookup!=null && lookup.create){board.title=lookup.title;save();}
-        String reviewed=getIntent().getStringExtra("reviewedTitle");
+        String reviewed=null;
+        if(state==null && getIntent().hasExtra("handoff")){
+            if((mode!=BoardNotes.Request.CREATE && mode!=BoardNotes.Request.NEW_LIST)
+                    || getIntent().hasExtra("reviewedItems") || !board.notes.isEmpty()){finish();return;}
+            reviewed=BoardHandoff.claim(getIntent().getStringExtra("handoff"),getPackageName(),
+                board.checklist,SystemClock.elapsedRealtime(),!DeviceMemory.locked(this));
+            if(reviewed==null){finish();return;}
+        }
         java.util.ArrayList<String> items=getIntent().getStringArrayListExtra("reviewedItems");
         if(state==null && mode==BoardNotes.Request.NEW_LIST && items!=null && board.notes.isEmpty()){
             board.title="Action items";
@@ -131,6 +141,12 @@ public final class BoardActivity extends Activity {
             // Input is data. Never run a screen label through the board command parser.
             board.notes.add(reviewed);
             save();
+            load(key);
+            if(board.checklist!=(mode==BoardNotes.Request.NEW_LIST) ||
+                    board.notes.size()!=1 || !reviewed.equals(board.notes.get(0))){
+                Toast.makeText(this,"Couldn’t verify the new board.",Toast.LENGTH_SHORT).show();
+                finish();return;
+            }
         }
         getWindow().setStatusBarColor(PAPER);getWindow().setNavigationBarColor(PAPER);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | (Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));
