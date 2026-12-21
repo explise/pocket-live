@@ -70,7 +70,7 @@ session.write_text(text)
 agent = out / "src/com/pocketharness/AppAgent.java"
 needle = "new VisualGateway.HttpTransport(service,snapshot.frame,snapshot.binding)"
 assert agent.read_text().count(needle) == 1
-agent.write_text(agent.read_text().replace(needle, "new HarnessTransport()").replace(
+agent.write_text(agent.read_text().replace("TurnTiming.Mode.LIVE", "TurnTiming.Mode.SCRIPTED").replace(needle, "new HarnessTransport()").replace(
     'finish("This screen can’t be used for this task.");', 'finish("Fixture capture: "+snapshot.failure);'))
 for name in (("AppGoal.java", "YouTubePlayback.java") if "--video-fixture" in sys.argv else ()):
     java = out / "src/com/pocketharness" / name

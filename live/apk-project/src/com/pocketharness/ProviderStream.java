@@ -17,6 +17,10 @@ final class ProviderStream {
     }
 
     static String read(InputStream raw,int limit,Guard guard) throws Exception {
+        return read(raw,limit,guard,TurnTiming.OFF);
+    }
+
+    static String read(InputStream raw,int limit,Guard guard,TurnTiming timing) throws Exception {
         StringBuilder text=new StringBuilder();
         boolean stopped=false;
         long start=System.nanoTime();
@@ -48,6 +52,7 @@ final class ProviderStream {
                 Map<?,?> root=object(VisualJson.parse(data,65536,12));
                 if(root.containsKey("error") || !(root.get("choices") instanceof List))throw invalid();
                 List<?> choices=(List<?>)root.get("choices");
+                if(root.get("usage") instanceof Map)timing.usage((Map<?,?>)root.get("usage"));
                 if(choices.isEmpty() && root.get("usage") instanceof Map)continue;
                 if(stopped || choices.size()!=1)throw invalid();
                 Map<?,?> choice=object(choices.get(0));
@@ -57,6 +62,7 @@ final class ProviderStream {
                 Object content=delta.get("content");
                 if(content!=null){
                     if(!(content instanceof String) || text.length()+((String)content).length()>16384)throw invalid();
+                    if(text.length()==0 && !((String)content).isEmpty())timing.mark(TurnTiming.Phase.FIRST_TOKEN);
                     text.append(content);
                 }
                 Object finish=choice.get("finish_reason");

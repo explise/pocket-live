@@ -969,6 +969,7 @@ final class LivePanel implements AppAgent.ResultOwner {
     }
     private void submit(){submit(false);}
     private void submit(boolean spoken) {
+        long submitted=System.nanoTime();
         if (dictating || field.command().isEmpty()) return;
         BrightnessControl.cancel();
         String text=field.command();
@@ -1039,7 +1040,7 @@ final class LivePanel implements AppAgent.ResultOwner {
             }
         }
         forgetQuestion();
-        begin(text,spoken);
+        begin(text,spoken,submitted);
     }
     private void working(String phase) {
         pulse.mode(LivePulse.Mode.WORK);
@@ -1137,7 +1138,7 @@ final class LivePanel implements AppAgent.ResultOwner {
         });
         localVoice.say(owner.question(),null);
     }
-    void pursue(AppGoal task,boolean spoken){
+    void pursue(AppGoal task,boolean spoken,long submitted){
         reset();pending.clear();forgetQuestion();if(!spoken)endTalk();stopVoice();defocus();fieldText("");
         goal=task.request;
         if(task.draftResult){
@@ -1145,7 +1146,7 @@ final class LivePanel implements AppAgent.ResultOwner {
             startTaskRun();
             appAgent=new AppAgent(service,this,task,this);
         }else appAgent=new AppAgent(service,this,task);
-        appAgent.start(spoken);
+        appAgent.start(spoken,submitted);
     }
     private RowScan listScan;
     private int reset() {
@@ -2598,7 +2599,7 @@ final class LivePanel implements AppAgent.ResultOwner {
         view.announceForAccessibility(data.english);
         if(spoken && handsFree())scheduleFollowUp(800);
     }
-    private void begin(String text,boolean spoken) {
+    private void begin(String text,boolean spoken,long submitted) {
         if(!spoken)endTalk();
         if(replyView instanceof ChatCard){
             if(((ChatCard)replyView).answer(text))return;
@@ -2613,7 +2614,7 @@ final class LivePanel implements AppAgent.ResultOwner {
             AppGoal follow=AppGoal.parse(RecentTurns.pictureReference(text));
             if(follow!=null && follow.image!=null){
                 follow.image.expectedDigest=previousPictures;
-                pursue(follow,spoken);return;
+                pursue(follow,spoken,submitted);return;
             }
         }
         if(BoardActivity.reviewNotes(service,text,null,spoken)){idle("");return;}
@@ -2627,7 +2628,7 @@ final class LivePanel implements AppAgent.ResultOwner {
             idle("Check the contact name, phone number and email.");return;
         }
         AppGoal taskGoal=AppGoal.route(text,Hybrid.visualAllowed(service));
-        if(taskGoal!=null){pursue(taskGoal,spoken);return;}
+        if(taskGoal!=null){pursue(taskGoal,spoken,submitted);return;}
         PhoneCommand playback=PhoneCommand.playback(text);
         if(playback!=null){
             int token=reset();

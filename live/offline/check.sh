@@ -33,7 +33,8 @@ java -ea -cp build/tests com.pocketharness.live.ExecutionProofTest
 java -ea -cp build/tests com.pocketharness.live.VisualNarrationTest
 for test in AssistantRequestTest MemoryEnvelopeTest MemoryBookTest RecallTest TourTest QueryTest EditTest SketchTest NoteRequestTest BarTest DecisionTest BoardTest AnswerTest ContactTest MailTest PolicyTest EventTest PhoneTest ClockTest LiveRulesTest EnglishTest; do
     java -ea -cp build/tests com.pocketharness.live.$test; done
-javac -d build/tests apk-project/src/com/pocketharness/{VisualJson,ProviderStream}.java offline/device/ProviderStreamTest.java
+javac -d build/tests apk-project/src/com/pocketharness/{VisualJson,ProviderStream,TurnTiming}.java offline/device/ProviderStreamTest.java offline/visual/tools/TurnTimingTest.java
+java -ea -cp build/tests com.pocketharness.live.TurnTimingTest
 java -ea -cp build/tests com.pocketharness.live.ProviderStreamTest
 bash offline/speech/check-streaming.sh
 javac --release 8 -d build/tests apk-project/src/com/pocketharness/EnglishLocale.java offline/speech/EnglishLocaleTest.java

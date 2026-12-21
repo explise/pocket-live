@@ -333,6 +333,7 @@ public class MainActivity extends Activity {
     }
     private void submit(){submit(false);}
     private void submit(boolean spoken){
+        long submitted=System.nanoTime();
         if(busy || speech!=null || !active || input.command().isEmpty())return;
         BrightnessControl.cancel();
         hideKeyboard();
@@ -396,7 +397,7 @@ public class MainActivity extends Activity {
             HarnessService.startLive();
             if(HarnessService.live!=null){
                 input.replace("");response.setText("Following along in "+taskGoal.app);
-                HarnessService.live.pursue(taskGoal,spoken);
+                HarnessService.live.pursue(taskGoal,spoken,submitted);
             }
             return;
         }

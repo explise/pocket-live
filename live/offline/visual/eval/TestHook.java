@@ -80,6 +80,15 @@ public final class TestHook extends BroadcastReceiver {
         final Handler ui = new Handler(Looper.getMainLooper());
         try {
             switch (action) {
+                case "timing": {
+                    TurnTiming.setSink(intent.getBooleanExtra("enabled", false) ? line -> {
+                        try {
+                            append(app, event("timing").put("trace",new JSONObject(line)));
+                        } catch (Exception ignored) {}
+                    } : null);
+                    pending.finish();
+                    return;
+                }
                 case "setup": {
                     // The isolated emulator harness uses only synthetic screens and a scripted provider.
                     if (!AccessConsent.accept(app)) throw new IllegalStateException("Test consent setup failed");
@@ -95,6 +104,7 @@ public final class TestHook extends BroadcastReceiver {
                     return;
                 }
                 case "cleanup": {
+                    TurnTiming.setSink(null);
                     ui.post(() -> {
                         try {
                             if (HarnessService.live != null) HarnessService.stopLive();

@@ -40,8 +40,9 @@ final class AppAgent {
     private boolean entered, wasSilent, spoken;
     private String question="", questionWindow="", pictureDigest="";
     private long deadline, remaining;
-    private final Runnable timeout=()->finish("I couldn’t verify the result in time.");
-    private final Runnable answerTimeout=()->finish("No answer received. Task stopped.");
+    private TurnTiming timing=TurnTiming.OFF;
+    private final Runnable timeout=()->finish(TurnTiming.Outcome.TIMEOUT,"I couldn’t verify the result in time.");
+    private final Runnable answerTimeout=()->finish(TurnTiming.Outcome.TIMEOUT,"No answer received. Task stopped.");
     private volatile boolean cancelled;
     private volatile VisualGateway.Transport transport;
 
@@ -55,6 +56,7 @@ final class AppAgent {
     }
 
     void cancel(){
+        timing.finish(TurnTiming.Outcome.CANCELLED);
         cancelled=true;
         ui.removeCallbacksAndMessages(null);
         VisualGateway.Transport pending=transport;
@@ -62,7 +64,12 @@ final class AppAgent {
     }
 
     private void finish(String message){
+        finish(TurnTiming.Outcome.FAILED,message);
+    }
+
+    private void finish(TurnTiming.Outcome outcome,String message){
         if(cancelled)return;
+        timing.finish(outcome);
         cancel();
         panel.taskFinished(pkg,message);
     }
@@ -73,7 +80,8 @@ final class AppAgent {
             (provider==null || (Hybrid.visualAllowed(service) && GoCredential.current(Hybrid.prefs(service),provider)));
     }
 
-    void start(boolean spoken){
+    void start(boolean spoken,long submitted){
+        timing=TurnTiming.submitted(spoken,provider==null?TurnTiming.Mode.LOCAL:TurnTiming.Mode.LIVE,submitted);
         this.spoken=spoken;
         deadline=SystemClock.elapsedRealtime()+90000;
         ui.postDelayed(timeout,90000);
@@ -129,7 +137,7 @@ final class AppAgent {
 
     void answer(String text,boolean byVoice){
         if(!waiting())return;
-        if(Clarifications.cancel(text)){finish("Task cancelled.");return;}
+        if(Clarifications.cancel(text)){finish(TurnTiming.Outcome.CANCELLED,"Task cancelled.");return;}
         if(!sameSource()){finish("The app or provider changed. Task stopped.");return;}
         if(options!=null && options.select(text)==null){
             panel.showQuestion(false,"Say first, second, or the exact name.");return;
@@ -166,7 +174,7 @@ final class AppAgent {
 
     private void observed(ScreenCapture.Capture snapshot){
         if(cancelled)return;
-        if(!current()){finish("Task cancelled.");return;}
+        if(!current()){finish(TurnTiming.Outcome.CANCELLED,"Task cancelled.");return;}
         if(snapshot==null || !snapshot.ok()){
             if(goal.image!=null){
                 finish(snapshot!=null && "empty_screen".equals(snapshot.failure)?
@@ -179,6 +187,7 @@ final class AppAgent {
             if(++waits>28){finish("Check for an Android prompt in "+goal.app+" and try again.");return;}
             observe(250);return;
         }
+        timing.mark(TurnTiming.Phase.OBSERVED);
         entered=true;
         ScreenBinding screen=snapshot.binding;
         if(goal.image!=null){
@@ -201,7 +210,7 @@ final class AppAgent {
             if(changed){
                 panel.sessionWorking(goal.request,"Checking playback");
                 YouTubePlayback.verifySelection(wasSilent,result->{
-                    if(!cancelled)finish(result);
+                    if(!cancelled)finish(TurnTiming.Outcome.UNVERIFIED,result);
                 });
                 return;
             }
@@ -215,7 +224,8 @@ final class AppAgent {
             for(ScreenBinding.Anchor a:screen.anchors){
                 if(a.itemLabel.equalsIgnoreCase(destination) && !a.clickable){
                     rememberRoute();
-                    finish("Opened "+destination+".");return;
+                    timing.mark(TurnTiming.Phase.VERIFIED);
+                    finish(TurnTiming.Outcome.SUCCESS,"Opened "+destination+".");return;
                 }
             }
         }
@@ -261,6 +271,7 @@ final class AppAgent {
         if(!hint.isEmpty())input.put("previousRoute",new org.json.JSONArray(hint));
         if(prompt==null)prompt=GoGateway.read(service.getAssets().open("action.txt"),8000);
         VisualGateway.Transport client=new VisualGateway.HttpTransport(service,snapshot.frame,snapshot.binding);
+        if(client instanceof VisualGateway.HttpTransport)((VisualGateway.HttpTransport)client).timed(timing);
         transport=client;
         if(cancelled)throw new InterruptedException();
         if(screen.imageSafe && !screen.digest.equals(lastPicture) && client instanceof VisualGateway.HttpTransport){
@@ -319,9 +330,11 @@ final class AppAgent {
                     if(goal.image!=null){finish("The pictures changed. Try again.");return;}
                     trace.rejected("Screen changed before execution. Replan from new ids.");observe(160);return;
                 }
+                timing.mark(TurnTiming.Phase.DECISION);
                 execute(step,fresh.binding,fresh.frame);
             });
         }catch(VisualGateway.SourceChanged changed){retry("Screen moved. Observe it again.");}
+        catch(java.net.SocketTimeoutException timeout){ui.post(()->finish(TurnTiming.Outcome.TIMEOUT,"I couldn’t verify the next step in "+goal.app+"."));}
         catch(VisualJson.Error malformed){retry("Use exactly one valid JSON tool call.");}
         catch(Exception unavailable){ui.post(()->finish("I couldn’t verify the next step in "+goal.app+"."));}
         finally{transport=null;}
@@ -344,8 +357,10 @@ final class AppAgent {
                 return;
             }
             rememberRoute();
-            finish("On screen · "+a.itemLabel);return;
+            timing.mark(TurnTiming.Phase.VERIFIED);
+            finish(TurnTiming.Outcome.SUCCESS,"On screen · "+a.itemLabel);return;
         }
+        if(!step.tool.equals("wait"))timing.mark(TurnTiming.Phase.ACTION);
         boolean dispatched=false;
         boolean video=goal.media && a!=null && AppGoal.video(a);
         try{
@@ -398,7 +413,7 @@ final class AppAgent {
         }catch(RuntimeException blocked){dispatched=false;}
         if(goal.image!=null){
             if(dispatched)panel.rememberPictures(screen);
-            finish(dispatched?"Tapped the picture.":"I couldn’t tap that picture.");return;}
+            finish(dispatched?TurnTiming.Outcome.UNVERIFIED:TurnTiming.Outcome.FAILED,dispatched?"Tapped the picture.":"I couldn’t tap that picture.");return;}
         if(provider!=null && dispatched && !video && step.tool.equals("tap"))outgoingWindow=screen.window;
         previous=screen.digest;
         pendingTool=dispatched?step.tool:"";
@@ -431,7 +446,7 @@ final class AppAgent {
             final ScreenCapture.Recheck settled=checked;
             ui.post(()->{
                 if(cancelled)return;
-                if(!current()){finish("Task cancelled.");return;}
+                if(!current()){finish(TurnTiming.Outcome.CANCELLED,"Task cancelled.");return;}
                 if(settled.status!=ScreenCapture.Status.SAME || settled.frame==null || settled.binding==null ||
                         !settled.frame.window.equals(ScreenCapture.activeWindow(service)) ||
                         ScreenCapture.unsafeWindow(service,settled.frame.window)!=null){
@@ -445,11 +460,14 @@ final class AppAgent {
                     finish("The result changed. Stopped.");return;
                 }
                 if(goal.draftResult && resultOwner!=null && resultOwner.awaitingResult()){
+                    timing.mark(TurnTiming.Phase.VERIFIED);
+                    timing.finish(TurnTiming.Outcome.UNVERIFIED);
                     cancel();
                     resultOwner.resultVerified(item.label,settled.frame,settled.binding,provider,spoken);
                     return;
                 }
-                finish("On screen · "+item.label);
+                timing.mark(TurnTiming.Phase.VERIFIED);
+                finish(TurnTiming.Outcome.SUCCESS,"On screen · "+item.label);
             });
         });
     }

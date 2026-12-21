@@ -77,6 +77,8 @@ final class VisualGateway {
             this.anchors = anchors;
         }
 
+        private TurnTiming timing = TurnTiming.OFF;
+        HttpTransport timed(TurnTiming value) { timing = value; return this; }
         private boolean includeImage;
         void allowFirstImage() { includeImage = true; }
 
@@ -140,6 +142,7 @@ final class VisualGateway {
                     if (!GoCredential.current(prefs, binding) || !Hybrid.visualAllowed(ctx))
                         throw new SecurityException("Provider changed");
                     check();
+                    timing.request(binding.model);
                     out.write(data);
                 }
                 check();
@@ -149,7 +152,7 @@ final class VisualGateway {
                     check();
                     if(!GoCredential.current(prefs,binding) || !Hybrid.visualAllowed(ctx))
                         throw new SecurityException();
-                });
+                },timing);
             } finally {
                 active = null;
                 conn.disconnect();
