@@ -26,6 +26,14 @@ public final class MemoryActivity extends Activity {
         style=new LiveStyle(this);
         ScrollView scroll=new ScrollView(this);
         scroll.setBackgroundColor(0xff101314);
+        if(android.os.Build.VERSION.SDK_INT>=30){
+            scroll.setOnApplyWindowInsetsListener((view,insets)->{
+                android.graphics.Insets bars=insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                view.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+                return insets;
+            });
+        }
         list=new LinearLayout(this);list.setOrientation(LinearLayout.VERTICAL);
         int edge=Math.max(dp(20),(getResources().getDisplayMetrics().widthPixels-dp(510))/2);
         list.setPadding(edge,dp(16),edge,dp(32));
