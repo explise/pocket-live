@@ -55,8 +55,21 @@ assert "recovery" not in turns[-1]["input"]
 print("PASS rejected heading, current choices, recovery reset")
 '
 
+# The spoken follow-up must see the verified result in the same screen context.
+hook request "--es text 'What did you find' --ez spoken true"
+for attempt in {1..15}; do
+    sleep .6
+    if qa shell cat "$events" | python3 -c '
+import json,sys
+events=[json.loads(line) for line in sys.stdin]
+matches=[e["input"] for e in events if e.get("request")=="What did you find" and e.get("type")=="provider"]
+if not matches:sys.exit(1)
+assert matches[-1]["context"]["recent"][-1]==dict(request="Open Fixture Video and find Aurora",answer="Aurora forecast")
+'; then echo "PASS spoken follow-up on verified result"; break; fi
+    if [[ "$attempt" == 15 ]]; then echo "Missing verified lookup context"; exit 1; fi
+done
+
 # Exercise the current window with the cloud fixture enabled. No provider calls expected.
-events=/sdcard/Android/data/com.pocketharness.live/files/harness-events.jsonl
 provider_count(){ qa shell cat "$events" | grep -c '"type":"provider"'; }
 before=$(provider_count)
 picture(){

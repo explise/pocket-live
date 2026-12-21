@@ -97,7 +97,7 @@ final class TaskRun {
         return value == Stage.CONSUMED || value == Stage.CANCELLED || value == Stage.EXPIRED;
     }
 
-    private static String cleanLabel(String raw) {
+    static String cleanLabel(String raw) {
         if (raw == null) return null;
         int start = 0;
         int end = raw.length();

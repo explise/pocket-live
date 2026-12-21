@@ -14,6 +14,13 @@ final class PlannerContext {
             && !text.trim().matches("(?i)(yes|ok(?:ay)?|confirm|go ahead|approved)[.! ]*");
     }
 
+    static boolean verifiedLookup(AppGoal goal,String label,String digest){
+        return goal!=null && !goal.media && goal.image==null && !goal.draftResult
+            && digest!=null && !digest.isEmpty() && safe(goal.request) && safe(label)
+            && !Translation.privateText(goal.request) && TaskRun.cleanLabel(label)!=null
+            && !AgentStep.risky(label) && goal.matchesEvidence(label);
+    }
+
     static List<Map<String,String>> prior(RecentTurns turns,String scope,String digest,long now,boolean allowed){
         if(!allowed || scope==null || scope.isEmpty() || digest==null)return Collections.emptyList();
         List<Map<String,String>> available=turns.read(scope,digest,now);

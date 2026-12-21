@@ -2,6 +2,15 @@ package com.pocketharness.live;
 
 public final class PlannerContextTest {
     public static void main(String[] args){
+        AppGoal query=AppGoal.route("Open Gallery and find Winter",true);
+        assert PlannerContext.verifiedLookup(query,"Winter album","digest");
+        assert !PlannerContext.verifiedLookup(query,"Winter album","");
+        assert !PlannerContext.verifiedLookup(query,"Other album","digest");
+        assert !PlannerContext.verifiedLookup(query,"Winter password","digest");
+        assert !PlannerContext.verifiedLookup(query,"Open Winter","digest");
+        assert !PlannerContext.verifiedLookup(AppGoal.route("Open Gallery and find Winter and put it on a new board",true),"Winter","digest");
+        assert RecentTurns.followUp("What did you find?") && RecentTurns.followUp("When does it close?");
+        assert !RecentTurns.followUp("What did you find and send it");
         RecentTurns turns=new RecentTurns();
         String scope="go/2/example";
         for(int i=0;i<20;i++){

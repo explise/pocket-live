@@ -72,6 +72,10 @@ final class AppAgent {
     }
 
     private void finish(TurnTiming.Outcome outcome,String message){
+        finish(outcome,message,null,null);
+    }
+
+    private void finish(TurnTiming.Outcome outcome,String message,ScreenBinding verified,String label){
         if(cancelled)return;
         if(panel.agentSession.ticket()!=ticket && panel.agentSession.state()!=AgentSession.State.EXPIRED)return;
         AgentSession.State reason;
@@ -84,10 +88,15 @@ final class AppAgent {
         else if(outcome==TurnTiming.Outcome.TIMEOUT)reason=AgentSession.State.EXPIRED;
         else if(outcome==TurnTiming.Outcome.CANCELLED)reason=AgentSession.State.CANCELLED;
         else reason=AgentSession.State.FAILED;
+        boolean remember=reason==AgentSession.State.COMPLETED && verified!=null && provider!=null
+            && current() && PlannerContext.verifiedLookup(goal,label,verified.digest);
         panel.agentSession.end(ticket,reason);
         timing.finish(outcome);
         cancel();
         panel.taskFinished(pkg,message);
+        // Voice arrival transfers only ordinary chat. Bind the new result afterwards.
+        if(remember && verified.window.equals(ScreenCapture.activeWindow(service)))
+            panel.rememberExchange(panel.conversationScope(provider,verified.window),goal.request,label,verified.digest);
     }
 
     private boolean current(){
@@ -280,7 +289,7 @@ final class AppAgent {
                 rememberRoute();
                 timing.mark(TurnTiming.Phase.VERIFIED);
                 finish(TurnTiming.Outcome.SUCCESS,goal.exactLookup(target)
-                    ?"On screen · "+target:"Opened "+target+".");return;
+                    ?"On screen · "+target:"Opened "+target+".",screen,target);return;
             }
             if(verdict==Postcondition.Verdict.AMBIGUOUS){
                 finish(TurnTiming.Outcome.UNVERIFIED,"I couldn’t verify which page opened.");return;
@@ -433,7 +442,7 @@ final class AppAgent {
             }
             rememberRoute();
             timing.mark(TurnTiming.Phase.VERIFIED);
-            finish(TurnTiming.Outcome.SUCCESS,"On screen · "+a.itemLabel);return;
+            finish(TurnTiming.Outcome.SUCCESS,"On screen · "+a.itemLabel,screen,a.itemLabel);return;
         }
         if(!step.tool.equals("wait"))timing.mark(TurnTiming.Phase.ACTION);
         boolean dispatched=false;
