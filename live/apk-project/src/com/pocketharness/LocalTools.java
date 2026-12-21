@@ -9,6 +9,7 @@ final class LocalTools {
         if(recipient!=null){arrival(c,recipient);return true;}
         Class<? extends Activity> page;
         if(StatementAmounts.request(text)!=null)page=StatementActivity.class;
+        else if(text.matches("(?i)^(?:please )?rename (?:these |my )?(?:files|photos|pictures|documents)\\b.*"))page=RenameActivity.class;
         else if(PhotoField.requested(text)!=null)page=PhotoActivity.class;
         else if(text.matches("(?i).*\\b(calendar|free slot|free time|minutes? (?:today|tomorrow)|minutes? (?:between|from)|meet)\\b.*")
             && (FreeSlot.parse(text)!=null || FreeSlot.guidance(text)!=null))page=AvailabilityActivity.class;
