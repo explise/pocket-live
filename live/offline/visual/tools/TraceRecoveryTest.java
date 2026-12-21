@@ -127,7 +127,31 @@ public final class TraceRecoveryTest {
         check(trace.history().size() <= 15, "history bounded through interactions");
     }
 
+    private static SpokenPair rejectedPair(ScreenBinding screen,String prior,long now){
+        AgentTrace trace=new AgentTrace();
+        AppGoal goal=AppGoal.route("Open Gallery and find Winter",true);
+        ActionMenu menu=new ActionMenu(goal,screen,trace);
+        trace.invalid("invalid",screen(prior));
+        assert SpokenPair.recovery(goal,screen,trace,menu,now)==null;
+        trace.invalid("invalid",screen);
+        SpokenPair result=SpokenPair.recovery(goal,screen,trace,menu,now);
+        trace.rejected("third");
+        assert trace.stalled() && !trace.needsChoice(screen);
+        return result;
+    }
+
     public static void main(String[] args) {
+        ScreenBinding pairScreen=screen("same",anchor("n1","Albums",0,"button"),anchor("n2","Photos",1,"button"));
+        SpokenPair pair=rejectedPair(pairScreen,"same",10);
+        assert pair!=null && pair.select("second")==pairScreen.anchor("n2");
+        assert rejectedPair(pairScreen,"changed",10)==null;
+        assert rejectedPair(pairScreen,"same",100)==null;
+        assert rejectedPair(screen("same",anchor("n1","Albums",0,"button")),"same",10)==null;
+        assert rejectedPair(screen("same",anchor("n1","Albums",0,"button"),anchor("n2","Albums",1,"button")),"same",10)==null;
+        assert rejectedPair(screen("same",anchor("n1","Albums",0,"button"),anchor("n2","Delete",1,"button")),"same",10)==null;
+        assert rejectedPair(screen("same",anchor("n1","Albums",0,"button"),anchor("n2","Photos",1,"button"),
+            anchor("n3","Winter",2,"text")),"same",10)==null;
+
         AgentTrace retry=new AgentTrace();
         AppGoal goal=AppGoal.route("Open Gallery and find Winter",true);
         ScreenBinding old=screen("old",anchor("n1","Photos",0,"button"));

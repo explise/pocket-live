@@ -13,6 +13,19 @@ final class AgentTrace {
     private final Deque<String> recent=new ArrayDeque<>();
     private String pending="";
     private int failures;
+    private String rejectedDigest="";
+    private boolean repeatedInvalid;
+    void invalid(String reason,ScreenBinding screen){
+        String digest=screen.digest;
+        boolean same=!digest.isEmpty() && digest.equals(rejectedDigest);
+        rejected(reason);
+        rejectedDigest=digest;
+        repeatedInvalid=same;
+    }
+    boolean needsChoice(ScreenBinding screen){
+        return failures==2 && repeatedInvalid && rejectedDigest.equals(screen.digest);
+    }
+    private void clearInvalid(){rejectedDigest="";repeatedInvalid=false;}
     private static class Branch {
         final String exact,label,window;
         final List<String> siblings;
@@ -60,7 +73,7 @@ final class AgentTrace {
     private boolean pendingTap;
     boolean canBack(){return !path.isEmpty() && !returning;}
     boolean waitedWithoutChange(){return !recent.isEmpty() && recent.getLast().equals("wait → unchanged");}
-    void clarified(){failures=0;pending="";add("User clarified the goal. Recheck available items.");}
+    void clarified(){clearInvalid();failures=0;pending="";add("User clarified the goal. Recheck available items.");}
     boolean retrying(){return failures>0 && !stalled();}
     boolean stalled(){return failures>=3;}
     List<String> history(){return new ArrayList<>(recent);}
@@ -68,7 +81,7 @@ final class AgentTrace {
         if(recent.size()>=6)recent.removeFirst();
         recent.addLast(entry);
     }
-    void rejected(String reason){failures++;add(reason);}
+    void rejected(String reason){clearInvalid();failures++;add(reason);}
     boolean triedTap(ScreenBinding screen,String id){
         if(screen==null || id==null)return false;
         AgentStep tap=new AgentStep("tap",id,"");
@@ -119,7 +132,7 @@ final class AgentTrace {
             if(pendingTap)path.push(pendingBranch);
             pendingBack=null;
             returning=false;
-            failures=0;
+            clearInvalid();failures=0;
             add(pending+" → screen changed");
             // A new observation gets a fresh local control cache. The global
             // tap repeat budget still bounds cosmetic-change loops.

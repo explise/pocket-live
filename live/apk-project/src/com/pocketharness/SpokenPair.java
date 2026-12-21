@@ -14,6 +14,28 @@ final class SpokenPair {
         choices=new ArrayList<>(items);
     }
     List<ScreenBinding.Anchor> anchors(){return Collections.unmodifiableList(choices);}
+    static SpokenPair recovery(AppGoal goal,ScreenBinding screen,AgentTrace trace,ActionMenu menu,long now){
+        if(!trace.needsChoice(screen) || goal.media || goal.image!=null || goal.draftResult
+                || screen.hasEditor || screen.expired(now) || !menu.tools.contains("ask")
+                || menu.tools.contains("finish") || menu.targets.size()!=2)return null;
+        List<ScreenBinding.Anchor> items=new ArrayList<>();
+        List<String> labels=new ArrayList<>();
+        for(ScreenBinding.Anchor a:screen.anchors){
+            if(!"tap".equals(menu.targets.get(a.id)))continue;
+            if(TaskRun.cleanLabel(a.itemLabel)==null)return null;
+            for(ScreenBinding.Anchor other:screen.anchors)
+                if(other!=a && a.itemLabel.equalsIgnoreCase(other.itemLabel))return null;
+            items.add(a);
+            labels.add(a.itemLabel);
+        }
+        if(items.size()!=2)return null;
+        try{
+            QuestionChoices question=new QuestionChoices("Which should I open?",labels);
+            if(!goal.clarifications.accepts(question.line))return null;
+            return new SpokenPair(screen.window,items,question);
+        }catch(VisualJson.Error invalid){return null;}
+    }
+
     ScreenBinding.Anchor select(String answer){
         String words=answer.trim().replaceFirst("(?i)[, ]+please[.!]?$","")
             .replaceFirst("(?i)^(?:no,? )?(?:actually |i meant )","");

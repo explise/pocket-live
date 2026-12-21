@@ -331,6 +331,11 @@ final class AppAgent {
         JSONObject context=recent.isEmpty()?null:new JSONObject().put("recent",new org.json.JSONArray(recent));
         JSONObject input=VisualGateway.input(goal.request,snapshot.frame,context,null,"[]");
         ActionMenu menu=new ActionMenu(goal,screen,trace);
+        SpokenPair pair=SpokenPair.recovery(goal,screen,trace,menu,SystemClock.elapsedRealtime());
+        if(pair!=null && !Hybrid.sensitive(pair.display.line)){
+            options=pair;
+            return new AgentStep("ask","",pair.display.line);
+        }
         if(!goal.media && menu.deadEnd(trace) && menu.canAutoBack(screen))return new AgentStep("back","","");
         input.put("tools",new org.json.JSONArray(menu.tools));
         java.util.Map<String,Object> recovery=menu.recovery(trace);
@@ -377,7 +382,15 @@ final class AppAgent {
     private void retry(String message){retry(ticket,message);}
 
     private void retry(AgentSession.Ticket expected,String message){
-        deliver(expected,()->{if(!cancelled){trace.rejected(message);observe(180);}});
+        retry(expected,message,null);
+    }
+    private void retry(AgentSession.Ticket expected,String message,ScreenBinding invalid){
+        deliver(expected,()->{
+            if(cancelled)return;
+            if(invalid==null)trace.rejected(message);
+            else trace.invalid(message,invalid);
+            observe(180);
+        });
     }
 
     private void choose(ScreenCapture.Capture snapshot,AgentSession.Ticket expected){
@@ -403,7 +416,7 @@ final class AppAgent {
                 deliver(expected,()->ask("Which picture should I tap, counting from the top left?",snapshot.binding));
                 return;
             }
-            if(step==null){retry(expected,"Invalid or unsafe action. Use only available tools and current ids.");return;}
+            if(step==null){retry(expected,"Invalid or unsafe action. Use only available tools and current ids.",snapshot.binding);return;}
             if(step.tool.equals("stop")){
                 deliver(expected,()->finish("I couldn’t find a safe match in "+goal.app+"."));return;
             }
