@@ -40,7 +40,7 @@ final class SpokenPair {
         String words=answer.trim().replaceFirst("(?i)[, ]+please[.!]?$","")
             .replaceFirst("(?i)^(?:no,? )?(?:actually |i meant )","");
         int index=Ordinal.index(words,2);
-        for(ScreenBinding.Anchor a:choices)if(a.itemLabel.equalsIgnoreCase(words))
+        for(ScreenBinding.Anchor a:choices)if(a.itemLabel.trim().equalsIgnoreCase(words))
             return index<0 || choices.get(index)==a?a:null;
         return index>=0?choices.get(index):null;
     }
