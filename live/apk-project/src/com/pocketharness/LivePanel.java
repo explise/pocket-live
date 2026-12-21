@@ -3047,6 +3047,26 @@ final class LivePanel implements AppAgent.ResultOwner {
             });
             return true;
         }
+        if(CalendarDraft.requested(text)){
+            int token=sessionPrepare(spoken);
+            String source=window();
+            sessionWorking("Invitation","Reading selected text");
+            READS.execute(()->{
+                SelectedMessages picked=SelectedMessages.read(service,source,1);
+                ui.post(()->{
+                    if(!rules.current(token))return;
+                    if(locked() || !source.equals(window()) || picked==null ||
+                        CalendarDraft.fromMessage(picked.lines.get(0))==null){
+                        idle("Select one invitation with a title, then its date and time on the next line.");return;
+                    }
+                    idle("");
+                    try{service.startActivity(new Intent(service,InvitationActivity.class)
+                        .putExtra("request",picked.lines.get(0)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
+                    catch(RuntimeException blocked){idle("Couldn’t open the invitation review.");}
+                });
+            });
+            return true;
+        }
         DetailText sms=DetailText.parse(text);
         if(sms!=null){
             if(prior==null || !prior.valid(window()) || !sms.matches(prior.answer)){
