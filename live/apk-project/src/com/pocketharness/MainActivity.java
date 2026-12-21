@@ -338,6 +338,7 @@ public class MainActivity extends Activity {
         clearAnswer();
         MarkorFlow.cancel();
         stopMemorySpeech();
+        if(LocalTools.open(this,input.command())){input.replace("");alarmQuestion.clear();return;}
         String alarmText=input.command();
         long now=SystemClock.elapsedRealtime();
         ClockCommand answer=alarmQuestion.take(alarmText,Calendar.getInstance(),now);

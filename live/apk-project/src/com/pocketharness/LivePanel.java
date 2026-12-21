@@ -2598,6 +2598,7 @@ final class LivePanel implements AppAgent.ResultOwner {
             if(((ChatCard)replyView).answer(text))return;
             clearReply();
         }
+        if(LocalTools.open(service,text)){detailLookup=null;idle("");return;}
         if(localRequest(text,spoken))return;
         String previousPictures=takePictureContext(text);
         if(visualSession.beginUtterance(text,spoken)) return;
