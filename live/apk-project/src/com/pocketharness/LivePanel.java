@@ -441,6 +441,8 @@ final class LivePanel implements AppAgent.ResultOwner {
     private final LiveStyle style;
     private final LayoutParams lp;
     VisualSession visualSession;
+    final AgentSession agentSession=new AgentSession(SystemClock::elapsedRealtime);
+    private AgentSession.Ticket reviewTicket;
     private TaskRun taskRun;
     private AppGoal.Destination destination=AppGoal.Destination.NONE;
     private long taskGeneration, taskStartedAt;
@@ -463,7 +465,10 @@ final class LivePanel implements AppAgent.ResultOwner {
     private int attempts,pages;
     private String previousPage;
     private final BroadcastReceiver lock = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { HarnessService.stopLive(); }
+        @Override public void onReceive(Context c, Intent i) {
+            agentSession.end(agentSession.ticket(),AgentSession.State.LOCKED);
+            HarnessService.stopLive();
+        }
     };
 
     LivePanel(HarnessService service) {
@@ -658,6 +663,7 @@ final class LivePanel implements AppAgent.ResultOwner {
         lp.flags&=~LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
     }
     void close() {
+        agentSession.end(agentSession.ticket(),AgentSession.State.CLOSED);
         deadlines.clear();
         BrightnessControl.cancel();
         endTalk();
@@ -1141,6 +1147,7 @@ final class LivePanel implements AppAgent.ResultOwner {
     void pursue(AppGoal task,boolean spoken,long submitted){
         reset();pending.clear();forgetQuestion();if(!spoken)endTalk();stopVoice();defocus();fieldText("");
         goal=task.request;
+        agentSession.begin(goal,task.draftResult);
         if(task.draftResult){
             destination=task.destination;
             startTaskRun();
@@ -1150,6 +1157,8 @@ final class LivePanel implements AppAgent.ResultOwner {
     }
     private RowScan listScan;
     private int reset() {
+        agentSession.end(agentSession.ticket(),AgentSession.State.CANCELLED);
+        reviewTicket=null;
         listScan=null;
         pulse.mode(LivePulse.Mode.OFF);
         if(appAgent!=null){
@@ -1246,6 +1255,11 @@ final class LivePanel implements AppAgent.ResultOwner {
     }
 
     private void failTask(String message){
+        AgentSession.State reason=locked()?AgentSession.State.LOCKED:
+            reviewProvider!=null && !reviewConsentCurrent(reviewProvider)?
+                AgentSession.State.PROVIDER_CHANGED:AgentSession.State.CANCELLED;
+        agentSession.end(agentSession.ticket(),reason);
+        reviewTicket=null;
         boolean hadVoice=reviewVoiceTicket!=0;
         ui.removeCallbacks(reviewTimeout);
         ui.removeCallbacks(reviewRecheck);
@@ -1276,6 +1290,8 @@ final class LivePanel implements AppAgent.ResultOwner {
             failTask(expired?"The result expired. Stopped.":"That result can’t be carried over.");
             return;
         }
+        reviewTicket=agentSession.review(agentSession.ticket());
+        if(reviewTicket==null){failTask("Task expired.");return;}
         appAgent=null;
         marker.clear();
         context.clear();
@@ -1401,6 +1417,7 @@ final class LivePanel implements AppAgent.ResultOwner {
             failTask(expired?"The result expired. Nothing opened.":"The review is no longer active.");
             return;
         }
+        if(!agentSession.current(reviewTicket)){failTask("The result expired. Nothing opened.");return;}
         String label=taskRun.take(generation,now);
         if(label.isEmpty()){
             boolean expired=taskRun.stage()==TaskRun.Stage.EXPIRED;
@@ -1426,8 +1443,10 @@ final class LivePanel implements AppAgent.ResultOwner {
                 DraftActivity.launchReview(service,preview.name,preview.subject,preview.body,voiced);
             }else if(destination==AppGoal.Destination.BOARD || destination==AppGoal.Destination.LIST){
                 BoardActivity.fromReviewedTitle(service,label,destination==AppGoal.Destination.LIST);
-            }else{idle("Destination unavailable.");return;}
+            }else{agentSession.end(reviewTicket,AgentSession.State.FAILED);idle("Destination unavailable.");return;}
+            agentSession.end(reviewTicket,AgentSession.State.COMPLETED);
         }catch(RuntimeException blocked){
+            agentSession.end(reviewTicket,AgentSession.State.FAILED);
             idle("Couldn’t open the selected destination.");
             return;
         }

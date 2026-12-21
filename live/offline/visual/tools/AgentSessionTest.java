@@ -1,0 +1,80 @@
+package com.pocketharness.live;
+
+import java.util.*;
+import com.pocketharness.live.AgentSession.State;
+import com.pocketharness.live.AgentSession.Ticket;
+
+public final class AgentSessionTest {
+    private static final class Time implements AgentSession.Clock {
+        long ms;
+        public long now() { return ms; }
+    }
+
+    public static void main(String[] args) {
+        if (!AgentSessionTest.class.desiredAssertionStatus()) throw new AssertionError("Enable -ea");
+        // 3 live phases x 7 terminal reasons plus replacement from each phase.
+        int sequences = 0;
+        for (int phase = 0; phase < 3; phase++) {
+            for (State reason : Arrays.asList(State.COMPLETED, State.FAILED, State.CANCELLED,
+                    State.EXPIRED, State.LOCKED, State.PROVIDER_CHANGED, State.CLOSED, State.RUNNING)) {
+                Time clock = new Time();
+                AgentSession s = new AgentSession(clock);
+                assert s.state() == State.IDLE && !s.current(null);
+                Ticket start = s.begin("Find a park", true);
+                Ticket fixed = s.correct(start, "nearby");
+                Ticket q = s.ask(fixed, "Which area?");
+                assert s.question().equals("Which area?") && !s.current(start);
+                Ticket t = s.answer(q, "north");
+                assert s.goal().equals("Find a park") && s.constraints().equals("nearby\nnorth");
+                assert s.question().isEmpty() && s.answer(q, "late") == null;
+                if (phase == 1) t = s.ask(t, "Which day?");
+                if (phase == 2) t = s.review(t);
+                assert t.taskId == start.taskId && t.revision == (phase == 0 ? 4 : 5);
+                assert !s.end(t, State.RUNNING);
+                if (reason == State.RUNNING) {
+                    Ticket replacement = s.begin("Find a cafe", false);
+                    assert replacement.taskId != t.taskId && replacement.revision == 1;
+                    assert s.goal().equals("Find a cafe");
+                } else if (reason == State.EXPIRED) clock.ms = 90000;
+                else assert s.end(t, reason);
+                assert s.state() == reason && !s.current(t) && !s.end(t, State.CANCELLED);
+                assert s.constraints().isEmpty() && s.question().isEmpty();
+                if (reason != State.RUNNING) assert s.ticket() == null && s.goal().isEmpty();
+                sequences++;
+            }
+        }
+        Time clock = new Time();
+        AgentSession s = new AgentSession(clock);
+        Ticket t = s.begin("Test", false);
+        clock.ms = 80000;
+        Ticket q = s.ask(t, "Which day?");
+        clock.ms += 89999;
+        t = s.answer(q, "today");
+        clock.ms += 9999;
+        assert s.current(t);
+        clock.ms++;
+        assert !s.current(t);
+        t = s.begin("Test", false);
+        clock.ms--;
+        assert !s.current(t) && s.state() == State.EXPIRED;
+        for (int seed = 0; seed < 100; seed++) {
+            List<Ticket> obsolete = new ArrayList<>();
+            Ticket first = s.begin("First", false);
+            obsolete.add(first);
+            obsolete.add(s.ask(first, "Which day?"));
+            Ticket next = s.begin("Next", true);
+            obsolete.add(next);
+            obsolete.add(s.review(next));
+            Ticket live = s.correct(s.ticket(), "Monday");
+            Collections.shuffle(obsolete, new Random(seed));
+            for (Ticket stale : obsolete) {
+                assert !s.current(stale) && s.answer(stale,"late") == null;
+                assert s.ask(stale,"Late?") == null && s.review(stale) == null;
+                assert s.correct(stale,"late") == null && !s.end(stale,State.CANCELLED);
+                assert s.current(live) && s.constraints().equals("Monday");
+            }
+        }
+        assert sequences == 24;
+        System.out.println("AgentSession: 24 transitions, 100 shuffled callback sequences passed");
+    }
+}

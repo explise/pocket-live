@@ -43,6 +43,7 @@ final class AppAgent {
     private TurnTiming timing=TurnTiming.OFF;
     private final Runnable timeout=()->finish(TurnTiming.Outcome.TIMEOUT,"I couldn’t verify the result in time.");
     private final Runnable answerTimeout=()->finish(TurnTiming.Outcome.TIMEOUT,"No answer received. Task stopped.");
+    private volatile AgentSession.Ticket ticket;
     private volatile boolean cancelled;
     private volatile VisualGateway.Transport transport;
 
@@ -51,6 +52,7 @@ final class AppAgent {
     }
 
     AppAgent(HarnessService service,LivePanel panel,AppGoal goal,ResultOwner resultOwner){
+        ticket=panel.agentSession.ticket();
         this.service=service;this.panel=panel;this.goal=goal;this.resultOwner=resultOwner;
         provider=goal.image==null && Hybrid.visualAllowed(service)?GoCredential.binding(Hybrid.prefs(service)):null;
     }
@@ -69,13 +71,25 @@ final class AppAgent {
 
     private void finish(TurnTiming.Outcome outcome,String message){
         if(cancelled)return;
+        if(panel.agentSession.ticket()!=ticket && panel.agentSession.state()!=AgentSession.State.EXPIRED)return;
+        AgentSession.State reason;
+        if(service.getSystemService(android.app.KeyguardManager.class).isKeyguardLocked())
+            reason=AgentSession.State.LOCKED;
+        else if(provider!=null && (!Hybrid.visualAllowed(service) ||
+                !GoCredential.current(Hybrid.prefs(service),provider)))
+            reason=AgentSession.State.PROVIDER_CHANGED;
+        else if(outcome==TurnTiming.Outcome.SUCCESS)reason=AgentSession.State.COMPLETED;
+        else if(outcome==TurnTiming.Outcome.TIMEOUT)reason=AgentSession.State.EXPIRED;
+        else if(outcome==TurnTiming.Outcome.CANCELLED)reason=AgentSession.State.CANCELLED;
+        else reason=AgentSession.State.FAILED;
+        panel.agentSession.end(ticket,reason);
         timing.finish(outcome);
         cancel();
         panel.taskFinished(pkg,message);
     }
 
     private boolean current(){
-        return !cancelled && service==HarnessService.current() &&
+        return !cancelled && panel.agentSession.current(ticket) && service==HarnessService.current() &&
             !service.getSystemService(android.app.KeyguardManager.class).isKeyguardLocked() &&
             (provider==null || (Hybrid.visualAllowed(service) && GoCredential.current(Hybrid.prefs(service),provider)));
     }
@@ -127,6 +141,9 @@ final class AppAgent {
         if(!goal.clarifications.accepts(text) || Hybrid.sensitive(text)){
             finish("I need more information to continue.");return;
         }
+        AgentSession.Ticket next=panel.agentSession.ask(ticket,text);
+        if(next==null){finish(TurnTiming.Outcome.TIMEOUT,"Task expired.");return;}
+        ticket=next;
         question=text;
         questionWindow=screen.window;
         remaining=Math.max(1,deadline-SystemClock.elapsedRealtime());
@@ -145,6 +162,9 @@ final class AppAgent {
         if(Hybrid.sensitive(text) || !goal.clarifications.answer(question,text)){
             panel.showQuestion(false,"Give a short answer without private details.");return;
         }
+        AgentSession.Ticket next=panel.agentSession.answer(ticket,text);
+        if(next==null){finish(TurnTiming.Outcome.TIMEOUT,"Task expired.");return;}
+        ticket=next;
         choice=options==null?null:options.select(text);
         if(choice==null)options=null;
         question="";if(goal.image==null)questionWindow="";
@@ -158,17 +178,27 @@ final class AppAgent {
         observe(250);
     }
 
+    private void deliver(AgentSession.Ticket expected,Runnable callback){
+        ui.post(()->{
+            if(cancelled || expected!=ticket)return;
+            if(!panel.agentSession.current(expected)){finish(TurnTiming.Outcome.TIMEOUT,"Task expired.");return;}
+            callback.run();
+        });
+    }
+
     private void observe(long delay){
+        final AgentSession.Ticket expected=ticket;
         ui.postDelayed(()->WORK.execute(()->{
             try{
-                if(!current()){ui.post(()->finish("Task cancelled."));return;}
+                if(expected!=ticket)return;
+                if(!current()){deliver(expected,()->finish("Task cancelled."));return;}
                 String window=ScreenCapture.activeWindow(service);
                 ScreenCapture.Capture snapshot=pkg.equals(ScreenCapture.packageOf(window)) &&
                     (goal.image==null || questionWindow.equals(window))?
                     ScreenCapture.capture(service,window,session,provider==null?"go":provider.provider,
                         provider==null?0:provider.consentRevision,SystemClock.elapsedRealtime(),goal.image!=null):null;
-                ui.post(()->observed(snapshot));
-            }catch(RuntimeException error){ui.post(()->finish("Couldn’t read the current screen."));}
+                deliver(expected,()->observed(snapshot));
+            }catch(RuntimeException error){deliver(expected,()->finish("Couldn’t read the current screen."));}
         }),delay);
     }
 
@@ -195,7 +225,8 @@ final class AppAgent {
                 finish("The pictures changed. Try again.");return;
             }
             pictureDigest=screen.digest;
-            WORK.execute(()->choose(snapshot));return;
+            final AgentSession.Ticket expected=ticket;
+            WORK.execute(()->choose(snapshot,expected));return;
         }
         // A new Activity can publish its controls while the transition still
         // moves their bounds. Get one settled frame before spending a model turn.
@@ -235,7 +266,8 @@ final class AppAgent {
         }
         waits=0;
         panel.sessionWorking(goal.request,goal.media?"Choosing a video":"Checking "+goal.app);
-        WORK.execute(()->choose(snapshot));
+        final AgentSession.Ticket expected=ticket;
+        WORK.execute(()->choose(snapshot,expected));
     }
 
     private AgentStep localStep(ScreenBinding screen){
@@ -291,18 +323,21 @@ final class AppAgent {
         return step;
     }
 
-    private void retry(String message){
-        ui.post(()->{if(!cancelled){trace.rejected(message);observe(180);}});
+    private void retry(String message){retry(ticket,message);}
+
+    private void retry(AgentSession.Ticket expected,String message){
+        deliver(expected,()->{if(!cancelled){trace.rejected(message);observe(180);}});
     }
 
-    private void choose(ScreenCapture.Capture snapshot){
+    private void choose(ScreenCapture.Capture snapshot,AgentSession.Ticket expected){
+        if(expected!=ticket || cancelled)return;
         if(cancelled)return;
         try{
             final AgentStep step;
             if(choice!=null){
                 step=options.resolve(choice,snapshot.binding,goal,trace);
                 if(step==null){
-                    ui.post(()->{
+                    deliver(expected,()->{
                         if(cancelled)return;
                         options=null;choice=null;
                         if(!current() || !snapshot.binding.window.equals(ScreenCapture.activeWindow(service))){
@@ -314,16 +349,16 @@ final class AppAgent {
                 }
             }else step=goal.image!=null?goal.image.choose(goal,snapshot.binding):provider==null?localStep(snapshot.binding):plan(snapshot);
             if(step==null && goal.image!=null){
-                ui.post(()->ask("Which picture should I tap, counting from the top left?",snapshot.binding));
+                deliver(expected,()->ask("Which picture should I tap, counting from the top left?",snapshot.binding));
                 return;
             }
-            if(step==null){retry("Invalid or unsafe action. Use only available tools and current ids.");return;}
+            if(step==null){retry(expected,"Invalid or unsafe action. Use only available tools and current ids.");return;}
             if(step.tool.equals("stop")){
-                ui.post(()->finish("I couldn’t find a safe match in "+goal.app+"."));return;
+                deliver(expected,()->finish("I couldn’t find a safe match in "+goal.app+"."));return;
             }
             if(cancelled)return;
             ScreenCapture.Recheck fresh=ScreenCapture.recheck(service,snapshot.frame,snapshot.binding,SystemClock.elapsedRealtime());
-            ui.post(()->{
+            deliver(expected,()->{
                 if(cancelled)return;
                 if(fresh.status!=ScreenCapture.Status.SAME || (step.tool.equals("scroll") &&
                         !(step.text.equals("up")?fresh.binding.scrollUp:fresh.binding.scrollDown))){
@@ -333,10 +368,10 @@ final class AppAgent {
                 timing.mark(TurnTiming.Phase.DECISION);
                 execute(step,fresh.binding,fresh.frame);
             });
-        }catch(VisualGateway.SourceChanged changed){retry("Screen moved. Observe it again.");}
-        catch(java.net.SocketTimeoutException timeout){ui.post(()->finish(TurnTiming.Outcome.TIMEOUT,"I couldn’t verify the next step in "+goal.app+"."));}
-        catch(VisualJson.Error malformed){retry("Use exactly one valid JSON tool call.");}
-        catch(Exception unavailable){ui.post(()->finish("I couldn’t verify the next step in "+goal.app+"."));}
+        }catch(VisualGateway.SourceChanged changed){retry(expected,"Screen moved. Observe it again.");}
+        catch(java.net.SocketTimeoutException timeout){deliver(expected,()->finish(TurnTiming.Outcome.TIMEOUT,"I couldn’t verify the next step in "+goal.app+"."));}
+        catch(VisualJson.Error malformed){retry(expected,"Use exactly one valid JSON tool call.");}
+        catch(Exception unavailable){deliver(expected,()->finish("I couldn’t verify the next step in "+goal.app+"."));}
         finally{transport=null;}
     }
 
@@ -382,7 +417,7 @@ final class AppAgent {
                     if(root==null && goal.image!=null){finish("The picture disappeared.");return;}
                     if(root==null){
                         trace.executed(step,screen,false);
-                        ui.post(()->{if(!cancelled)observe(180);});
+                        deliver(ticket,()->observe(180));
                         return;
                     }
                     try{
@@ -432,6 +467,7 @@ final class AppAgent {
                 ScreenCapture.unsafeWindow(service,screen.window)!=null){
             finish("The result changed. Stopped.");return;
         }
+        final AgentSession.Ticket expected=ticket;
         final String label=anchor.itemLabel;
         WORK.execute(()->{
             ScreenCapture.Recheck checked;
@@ -444,7 +480,7 @@ final class AppAgent {
                 checked=new ScreenCapture.Recheck(ScreenCapture.Status.STALE,null,null,"unavailable");
             }
             final ScreenCapture.Recheck settled=checked;
-            ui.post(()->{
+            deliver(expected,()->{
                 if(cancelled)return;
                 if(!current()){finish(TurnTiming.Outcome.CANCELLED,"Task cancelled.");return;}
                 if(settled.status!=ScreenCapture.Status.SAME || settled.frame==null || settled.binding==null ||
