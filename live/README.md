@@ -46,7 +46,7 @@ The [offline handoff replay](offline/device/video/README.md#reviewed-email-hando
 
 ## Direct Clock commands
 
-Submit a standalone command from home or from the bar over an unlocked app. “Set an alarm for 7 AM”, “Wake me up at seven thirty AM”, “Set a weekday alarm for 8 AM”, “Start a twenty minute timer” and “Wake me up in 20 minutes” bypass screen navigation. Durations use timers. Give AM or PM or a two-digit 24-hour time like 18:05. Today and tomorrow only work when the requested time is the next occurrence. Weekdays means Monday through Friday. Unsupported dates and incomplete times require a new command or manual setup.
+Submit a standalone command from home or from the bar over an unlocked app. “Set an alarm for 7 AM”, “Wake me up at seven thirty AM”, “Set a weekday alarm for 8 AM”, “Start a twenty minute timer” and “Wake me up in 20 minutes” bypass screen navigation. Durations use timers. Give AM or PM or a two-digit 24-hour time like 18:05. Today and tomorrow only work when the requested time is the next occurrence. Weekdays means Monday through Friday. In the floating bar, an ambiguous alarm time can prompt a follow-up. Answer within one minute to keep the schedule. Unsupported dates require a new command or manual setup.
 
 Android forwards a request to a compatible Clock app. The app can show its own UI. “Sent to Clock” only indicates handoff. Verify important alarms in Clock. The startup dry run builds example requests and checks extras without starting activities.
 
@@ -93,7 +93,7 @@ On Linux, install JDK 17, Android SDK platform 35 and Build Tools 35.0.0. Set AN
 
 The first build downloads checksum-verified public Vosk English speech files and Android libraries including ONNX Runtime into offline/deps. It synthesizes audio cues locally and packages `live/PocketHarness.apk` with a local debug key. Use a clean checkout and keep this key private. An APK signed with a different key cannot update an existing installation.
 
-The six tool prompts ship as text. Model weights, training data and optional test datasets are excluded. The public build lacks the private parser, learned planning and reply assets and optional Whisper preview. Some workflows require these assets. Without steps.bin, the app uses deterministic checks for labeled screen steps and switches. The JVM suite always exercises this fallback and tests the optional classifier when present.
+The seven tool prompts ship as text. Model weights, training data and optional test datasets are excluded. The public build lacks the private parser, learned planning and reply assets and optional Whisper preview. Some workflows require these assets. Without steps.bin, the app uses deterministic checks for labeled screen steps and switches. The JVM suite always exercises this fallback and tests the optional classifier when present.
 
 The last two commands compile test APKs. Run device and visual evaluations only on a disposable emulator with synthetic data. The scripts can change device state and interrupt accessibility sessions.
 
