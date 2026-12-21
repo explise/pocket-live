@@ -66,4 +66,35 @@ final class MailComposer {
             return true;
         }catch(ActivityNotFoundException|SecurityException unavailable){return false;}
     }
+    static boolean supportsAttachment(Context context,String pkg,String mime){
+        if(pkg==null || pkg.isEmpty() || mime==null || pkg.equals(context.getPackageName()))return false;
+        PackageManager pm=context.getPackageManager();
+        Intent mailto=new Intent(Intent.ACTION_SENDTO,Uri.parse("mailto:")).setPackage(pkg);
+        if(pm.resolveActivity(mailto,PackageManager.MATCH_DEFAULT_ONLY)==null)return false;
+        Intent send=new Intent(Intent.ACTION_SEND).setType(mime).setPackage(pkg);
+        for(ResolveInfo info:pm.queryIntentActivities(send,PackageManager.MATCH_DEFAULT_ONLY)){
+            ActivityInfo a=info.activityInfo;
+            if(a!=null && a.exported && a.enabled && pkg.equals(a.packageName))return true;
+        }
+        return false;
+    }
+    static boolean openWithAttachment(Context context,MailDraft draft,FileLabel file,Uri chosen,String pkg){
+        if(!draft.name.isEmpty() || file==null || pkg==null ||
+                !supportsAttachment(context,pkg,file.mime))return false;
+        Intent send=new Intent(Intent.ACTION_SEND);
+        send.setType(file.mime);
+        send.setPackage(pkg);
+        send.putExtra(Intent.EXTRA_EMAIL,new String[]{draft.to});
+        if(!draft.subject.isEmpty())send.putExtra(Intent.EXTRA_SUBJECT,draft.subject);
+        if(!draft.body.isEmpty())send.putExtra(Intent.EXTRA_TEXT,draft.body);
+        send.putExtra(Intent.EXTRA_STREAM,chosen);
+        send.setClipData(new ClipData(new ClipDescription(file.name,new String[]{file.mime}),
+            new ClipData.Item(chosen)));
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION|
+            Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS);
+        try{
+            context.startActivity(send);
+            return true;
+        }catch(ActivityNotFoundException|SecurityException unavailable){return false;}
+    }
 }

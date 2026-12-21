@@ -14,7 +14,12 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 
 public final class DraftActivity extends Activity {
-    private static final int PICK_EMAIL=42;
+    private static final int PICK_EMAIL=42, PICK_DOCUMENT=43;
+    private Uri chosen;
+    private FileLabel attachment;
+    private TextView fileStatus,replace,remove;
+    private int lookup;
+    private boolean checking,opened;
     private int revision;
     private LiveStyle style;
     private LinearLayout sheet;
@@ -121,6 +126,25 @@ public final class DraftActivity extends Activity {
             voiceHint.setPadding(0,style.dp(8),0,style.dp(8));
             sheet.addView(voiceHint);
         }
+        fileStatus=style.label("",14,LiveStyle.MUTED);
+        sheet.addView(fileStatus);
+        LinearLayout files=new LinearLayout(this);
+        replace=style.label("Attach document",15,LiveStyle.MINT);
+        remove=style.label("Remove",15,LiveStyle.CORAL);
+        for(TextView b:new TextView[]{replace,remove}){
+            b.setMinHeight(style.dp(48));b.setGravity(Gravity.CENTER_VERTICAL);
+            files.addView(b,new LinearLayout.LayoutParams(0,-2,1));
+        }
+        replace.setOnClickListener(v->{
+            stopReview();
+            try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),PICK_DOCUMENT);}
+            catch(RuntimeException unavailable){fileStatus.setVisibility(View.VISIBLE);fileStatus.setText("Document picker unavailable.");}
+        });
+        remove.setOnClickListener(v->{lookup++;chosen=null;checking=false;attachment=null;showFile();});
+        sheet.addView(files);
+        showFile();
+        if(state!=null && state.containsKey("chosen"))select(Uri.parse(state.getString("chosen")));
         LinearLayout buttons=new LinearLayout(this);buttons.setGravity(Gravity.CENTER_VERTICAL);
         buttons.setPadding(0,style.dp(8),0,0);
         TextView cancel=style.label("Cancel",16,LiveStyle.MUTED);
@@ -214,6 +238,10 @@ public final class DraftActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==PICK_DOCUMENT){
+            if(result==RESULT_OK && data!=null && data.getData()!=null)select(data.getData());
+            return;
+        }
         if(request!=PICK_EMAIL || result!=RESULT_OK || data==null)return;
         int current=++revision;
         Uri uri=data.getData();
@@ -231,7 +259,80 @@ public final class DraftActivity extends Activity {
         stopReview();
         MailDraft completed=source.complete(to.getText().toString(),subject.getText().toString(),body.getText().toString());
         if(completed==null){to.requestFocus();to.setError("Enter one email address");return;}
-        if(MailComposer.open(this,completed,pkg))finish();
+        if(checking || opened || isFinishing())return;
+        if(chosen!=null){
+            if(attachment==null){fileStatus.setText("Replace or remove the unavailable attachment.");return;}
+            chooseEditor(completed,pkg);return;
+        }
+        if(MailComposer.open(this,completed,pkg)){opened=true;finish();}
         else Toast.makeText(this,"No email app available",Toast.LENGTH_LONG).show();
+    }
+    protected void onSaveInstanceState(Bundle state){
+        if(chosen!=null)state.putString("chosen",chosen.toString());
+        super.onSaveInstanceState(state);
+    }
+    private void showFile(){
+        replace.setText(chosen==null?"Attach document":"Replace");
+        remove.setVisibility(chosen==null?View.GONE:View.VISIBLE);
+        fileStatus.setVisibility(chosen==null?View.GONE:View.VISIBLE);
+        if(chosen!=null)fileStatus.setText(checking?"Checking document…":attachment==null?
+            "Can’t read this file. Replace or remove it.":attachment.name+" · "+attachment.size+" bytes");
+    }
+    private FileLabel inspect(Uri uri){
+        if(!"content".equals(uri.getScheme()))return null;
+        ContentResolver resolver=getContentResolver();
+        try(Cursor c=resolver.query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME,
+                android.provider.OpenableColumns.SIZE},null,null,null);
+            java.io.InputStream in=resolver.openInputStream(uri)){
+            if(c==null || in==null || !c.moveToFirst() || c.isNull(1) || c.getLong(1)>0 && in.read()<0)return null;
+            return new FileLabel(c.getString(0),resolver.getType(uri),c.getLong(1));
+        }catch(Exception denied){return null;}
+    }
+    private void select(Uri uri){
+        int ticket=++lookup;
+        chosen=uri;attachment=null;checking=true;showFile();
+        new Thread(()->{
+            FileLabel file=inspect(uri);
+            runOnUiThread(()->{
+                if(isDestroyed() || isFinishing() || ticket!=lookup)return;
+                checking=false;attachment=file;showFile();
+            });
+        }).start();
+    }
+    private void chooseEditor(MailDraft draft,String pkg){
+        MailComposer.Editors editors=new MailComposer.Editors(this);
+        java.util.List<String> packages=new java.util.ArrayList<>();
+        java.util.List<String> labels=new java.util.ArrayList<>();
+        for(String id:editors.labels.keySet()){
+            if((pkg==null || pkg.equals(id)) && MailComposer.supportsAttachment(this,id,attachment.mime)){
+                packages.add(id);labels.add(editors.labels.get(id)+" · "+id);
+            }
+        }
+        if(labels.isEmpty()){fileStatus.setText("No email editor can attach this file. Your draft is still here.");return;}
+        new android.app.AlertDialog.Builder(this).setTitle("Open with "+attachment.name+"?")
+            .setItems(labels.toArray(new String[0]),(d,index)->handoffFile(draft,packages.get(index)))
+            .setNegativeButton("Cancel",null).show();
+    }
+    private void handoffFile(MailDraft draft,String pkg){
+        if(checking || opened || isFinishing())return;
+        int ticket=++lookup;checking=true;
+        Uri file=chosen;
+        new Thread(()->{
+            FileLabel fresh=inspect(file);
+            runOnUiThread(()->{
+                if(isDestroyed() || isFinishing() || ticket!=lookup)return;
+                checking=false;
+                if(!hasWindowFocus() || getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()){
+                    fileStatus.setText("Return to the draft and review again.");return;
+                }
+                if(!attachment.same(fresh)){attachment=null;showFile();return;}
+                MailDraft now=source.complete(to.getText().toString(),subject.getText().toString(),body.getText().toString());
+                if(now==null || !draft.to.equals(now.to) || !draft.subject.equals(now.subject) || !draft.body.equals(now.body)){
+                    fileStatus.setText("Draft changed. Review it again.");return;
+                }
+                if(MailComposer.openWithAttachment(this,draft,attachment,file,pkg)){opened=true;finish();}
+                else fileStatus.setText("Couldn’t open this file in the mail app. Draft retained.");
+            });
+        }).start();
     }
 }
