@@ -14,9 +14,10 @@ final class AgentTrace {
     private String pending="";
     private int failures;
     private static class Branch {
-        final String exact,label;
+        final String exact,label,window;
         final List<String> siblings;
-        Branch(String exact, String label, List<String> siblings){
+        Branch(String exact, String label, List<String> siblings, String window){
+            this.window=window;
             this.exact=exact;this.label=label;this.siblings=siblings;
         }
     }
@@ -37,10 +38,21 @@ final class AgentTrace {
     }
     private boolean abandoned(ScreenBinding screen,String id){
         ScreenBinding.Anchor a=screen.anchor(id);
-        if(a==null)return false;
-        for(Branch b:abandoned)
-            if(b.label.equals(a.itemLabel) && Collections.frequency(b.siblings,b.label)==1 &&
-                b.siblings.equals(menu(screen)))return true;
+        if(a==null || abandoned.isEmpty())return false;
+        List<String> current=menu(screen);
+        for(Branch b:abandoned){
+            if(!b.label.equals(a.itemLabel) || Collections.frequency(b.siblings,b.label)!=1 ||
+                    Collections.frequency(current,b.label)!=1)continue;
+            if(b.siblings.equals(current))return true;
+            // A single added or removed sibling may be a transient control. Only
+            // infer this on the original window with two other distinct landmarks.
+            if(b.window==null || !b.window.equals(screen.window) ||
+                    Math.abs(b.siblings.size()-current.size())!=1)continue;
+            List<String> smaller=b.siblings.size()<current.size()?b.siblings:current;
+            List<String> larger=smaller==current?b.siblings:current;
+            if(smaller.size()>=3 && new HashSet<>(larger).size()==larger.size()
+                    && new HashSet<>(smaller).size()==smaller.size() && larger.containsAll(smaller))return true;
+        }
         return false;
     }
     private final Set<String> explored=new HashSet<>();
@@ -96,7 +108,7 @@ final class AgentTrace {
         pendingTap=step.tool.equals("tap");
         if(pendingTap){
             ScreenBinding.Anchor selected=screen.anchor(step.id);
-            pendingBranch=new Branch(exactKey(step,screen),selected==null?"":selected.itemLabel,menu(screen));
+            pendingBranch=new Branch(exactKey(step,screen),selected==null?"":selected.itemLabel,menu(screen),screen.window);
         }
         pending=description.trim();
     }

@@ -111,6 +111,17 @@ public final class AppGoalTest {
             assert next.targets.containsKey(swap?"n1":"n2");
             assert !next.tools.contains("back");
         }
+        AgentTrace recovered=new AgentTrace();
+        ScreenBinding start=screen("Albums","Artists","Songs");
+        recovered.executed(new AgentStep("tap","n1",""),start,true);
+        recovered.observed(true);
+        recovered.executed(back,branch,true);
+        recovered.observed(true);
+        assert recovered.triedTap(screen("Artists","Songs","Albums","Genres"),"n3");
+        assert !recovered.triedTap(screen("Artists","Songs","Albums","Genres"),"n1");
+        assert !recovered.triedTap(screen("Artists","Albums","Albums","Songs"),"n2");
+        assert !recovered.triedTap(screen("Artists","Albums","Books","Genres"),"n2");
+        assert !recovered.triedTap(screen("Artists","Albums"),"n2");
         AgentTrace idle=new AgentTrace();
         idle.executed(new AgentStep("wait","",""),list,true);
         idle.observed(false);
