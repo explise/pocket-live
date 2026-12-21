@@ -1874,6 +1874,9 @@ final class LivePanel implements AppAgent.ResultOwner {
         }
         void observe(){
             String w=window();
+            if(switchStep!=null && !locked() && w.isEmpty() && SystemClock.elapsedRealtime()<deadline){
+                later(130);return;
+            }
             if(interrupted(w,!pressed && step==0 && depth==0 && !entered,()->later(180),()->{
                 stable=0;oldHash=0;lastHash=0;later(170);
             }))return;
@@ -1881,6 +1884,9 @@ final class LivePanel implements AppAgent.ResultOwner {
                 boolean expired=SystemClock.elapsedRealtime()>=deadline;
                 if(policy.predict(false,false,0,false,pressed,expired,false,!entered).equals("observe")
                     && !entered && !expired && !LiveRules.systemPrompt(w)){later(100);return;}
+                if(switchStep!=null && !w.isEmpty() && !LiveRules.systemPrompt(w) && entered){
+                    idle((task.verifiedPrefix.isEmpty()?"":task.verifiedPrefix+". ")+task.setting.label+" unfinished. App changed.");return;
+                }
                 finish(false,"Return to "+task.app+" to continue.");return;
             }
             entered=true;
@@ -1959,7 +1965,11 @@ final class LivePanel implements AppAgent.ResultOwner {
         void continueAfterSwitch(String origin,String done){
             ScreenGoal next=task.next;
             String pkg=task.resolvedNext;
-            if(pkg==null || !origin.equals(window())){idle(done+". Stopped because the screen changed.");return;}
+            String fresh=window();
+            if(locked() || pkg==null || !SwitchGoal.canContinue(app,fresh) ||
+                    (next.setting==null && !origin.equals(fresh))){
+                idle(done+". Stopped because the screen changed.");return;
+            }
             next.verifiedPrefix=done;
             try{
                 if(next.setting!=null){
@@ -1968,7 +1978,9 @@ final class LivePanel implements AppAgent.ResultOwner {
                     return;
                 }
                 if(!next.launchOnly || !apply("open "+next.app,pkg,null))throw new IllegalStateException();
-            }catch(RuntimeException unavailable){idle(done+". Couldn’t open "+next.app+".");return;}
+            }catch(RuntimeException unavailable){
+                idle(done+". Couldn’t open "+(next.setting==null?next.app:next.setting.label+" settings")+".");return;
+            }
             deadline=SystemClock.elapsedRealtime()+5000;
             render("Verified",done,"Opening "+next.app,Collections.emptyList(),i->{});
             verifyLaunch(pkg,origin,done,0);
@@ -2018,7 +2030,7 @@ final class LivePanel implements AppAgent.ResultOwner {
                 switchStep.record();
                 pressed=switchStep.attempted;deadline=now+5200;progress();later(300);return;
             }
-            finish(false,switchStep.attempted?"I couldn’t verify the switch. I won’t tap it again.":
+            finish(false,switchStep.attempted?"I couldn’t verify "+goalState.label+". I won’t tap it again.":
                 "I couldn’t identify one "+goalState.label+" switch.");
         }
         void decide(ScreenVector v,boolean heading){

@@ -21,6 +21,13 @@ final class SwitchGoal {
         if(first.matches())return new SwitchGoal(first.group(2),s.startsWith("enable ") || "on".equals(first.group(1)));
         return null;
     }
+    static boolean canContinue(String app,String window){
+        return "com.android.settings".equals(app) && window!=null && window.startsWith(app+" / ")
+            && !LiveRules.systemPrompt(window);
+    }
+    static boolean used(boolean toggle, boolean pressed, boolean seen, int count){
+        return toggle?pressed:seen || count>=3;
+    }
     String state(){return on?"on":"off";}
     String reverse(){return "Turn "+label+(on?" off":" on");}
     boolean wifi(){return label.equals("Wi-Fi");}
@@ -30,6 +37,8 @@ final class SwitchGoal {
     }
     boolean link(String title,String summary){
         if(target(title))return true;
+        // Some Settings builds omit the summary on these exact subpages.
+        if(!wifi() && ScreenGoal.clean(title).matches("connection preferences|connected devices"))return true;
         String name=ScreenGoal.clean(title);
         return (wifi()?name.matches("internet|network internet|network and internet"):
                 name.matches("connected devices|connection preferences|connections")) &&

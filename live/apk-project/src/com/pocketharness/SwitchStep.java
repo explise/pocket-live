@@ -21,7 +21,7 @@ final class SwitchStep {
         for(Node b:screen.settingRows){
             if(b.switchControl)toggles.add(b);else links.add(b);
         }
-        List<Node> options=toggles.isEmpty() && !attempted?links:toggles;
+        List<Node> options=toggles.isEmpty()?links:toggles;
         if(options.size()!=1){
             stable=0;return expired?"recover":"observe";
         }
@@ -32,8 +32,8 @@ final class SwitchStep {
         previous=key;
         boolean ready=stable>=(attempted?4:3);
         boolean reached=candidate.switchControl && candidate.checked==goal.on;
-        boolean used=attempted || !candidate.switchControl &&
-            (visited.contains(candidate.label) || visited.size()>=3);
+        boolean used=SwitchGoal.used(candidate.switchControl,attempted,
+            visited.contains(ScreenGoal.clean(candidate.label)),visited.size());
         String op=policy.predict(true,ready,1,reached,used,expired,false,!used);
         if(ready && reached && op.equals("verified"))return "verified";
         if(!expired && !reached && ready && !used && op.equals("press"))return "press";
@@ -48,7 +48,7 @@ final class SwitchStep {
         anchor=null;
         refreshes=0;
         if(candidate.switchControl)attempted=true;
-        else visited.add(candidate.label);
+        else visited.add(ScreenGoal.clean(candidate.label));
         stable=0;
     }
 }

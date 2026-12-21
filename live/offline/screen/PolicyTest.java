@@ -67,6 +67,16 @@ public class PolicyTest {
             assert ScreenGoal.parse(q)==null:q;
         SwitchGoal bluetooth=SwitchGoal.parse("turn bluetooth on");
         assert bluetooth.link("Connection preferences","Bluetooth, Android Auto");
+        assert bluetooth.link("Connected devices","");
+        assert bluetooth.link("Connection preferences","");
+        assert !bluetooth.link("Bluetooth scanning","");
+        assert SwitchGoal.canContinue("com.android.settings","com.android.settings / 56");
+        assert !SwitchGoal.canContinue("com.android.settings","example / 1");
+        assert !SwitchGoal.canContinue("example","example / 1");
+        assert !SwitchGoal.used(false,true,false,1);
+        assert SwitchGoal.used(true,true,false,1);
+        assert SwitchGoal.used(false,false,true,1);
+        assert SwitchGoal.used(false,false,false,3);
         assert !bluetooth.link("Pair new device","Bluetooth");
         assert bluetooth.target("Use Bluetooth") && !bluetooth.target("Bluetooth scanning");
         assert !ScreenGoal.parse(bluetooth.reverse()).setting.on;
