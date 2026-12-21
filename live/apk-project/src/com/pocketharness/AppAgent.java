@@ -292,7 +292,11 @@ final class AppAgent {
 
     private AgentStep plan(ScreenCapture.Capture snapshot)throws Exception{
         ScreenBinding screen=snapshot.binding;
-        JSONObject input=VisualGateway.input(goal.request,snapshot.frame,null,null,"[]");
+        List<java.util.Map<String,String>> recent=PlannerContext.prior(panel.recent,
+            panel.conversationScope(provider,screen.window),screen.digest,SystemClock.elapsedRealtime(),
+            current() && !goal.draftResult);
+        JSONObject context=recent.isEmpty()?null:new JSONObject().put("recent",new org.json.JSONArray(recent));
+        JSONObject input=VisualGateway.input(goal.request,snapshot.frame,context,null,"[]");
         ActionMenu menu=new ActionMenu(goal,screen,trace);
         if(!goal.media && menu.deadEnd(trace) && menu.canAutoBack(screen))return new AgentStep("back","","");
         input.put("tools",new org.json.JSONArray(menu.tools));

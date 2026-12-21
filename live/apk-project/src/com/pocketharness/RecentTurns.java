@@ -89,15 +89,15 @@ final class RecentTurns {
     private static boolean privateText(String text){
         return text==null || text.trim().isEmpty() || text.matches("(?is).*(?:@|https?://|www\\.|\\b(?:passwords?|passcodes?|otp|pin|tokens?|secrets?|cvv|verification|security code|api key|bank|account number|credit card|recovery|private key|credentials?)\\b|\\d(?:[ .()-]*\\d){5,}|\\p{Cf}).*");
     }
-    void transfer(String from,String to,long now){
+    synchronized void transfer(String from,String to,long now){
         if(from.isEmpty() || to.isEmpty()){clear();return;}
         if(!prune(from,now)){clear();return;}
         // Only prior cloud chat can follow a user-requested launch.
         turns.removeIf(turn->!turn.digest.isEmpty());
         scope=to;
     }
-    void clear(){turns.clear();scope="";lastNow=Long.MIN_VALUE;}
-    void expire(long now){if(!prune(scope,now))return;}
+    synchronized void clear(){turns.clear();scope="";lastNow=Long.MIN_VALUE;}
+    synchronized void expire(long now){if(!prune(scope,now))return;}
     private boolean prune(String source,long now){
         if(!scope.equals(source)){
             clear();
@@ -112,17 +112,17 @@ final class RecentTurns {
         while(!turns.isEmpty() && now-turns.getFirst().at>=TTL)turns.removeFirst();
         return true;
     }
-    void add(String source,String request,String answer,String digest,long now){
+    synchronized void add(String source,String request,String answer,String digest,long now){
         if(!prune(source,now))return;
         if(source.isEmpty() || privateText(request) || privateText(answer)){clear();return;}
         if(turns.size()==3)turns.removeFirst();
         turns.addLast(new Exchange(now,request,answer,digest));
     }
-    boolean visual(String source,long now){
+    synchronized boolean visual(String source,long now){
         if(!prune(source,now))return false;
         return !turns.isEmpty() && !turns.getLast().digest.isEmpty();
     }
-    List<Map<String,String>> read(String source,String digest,long now){
+    synchronized List<Map<String,String>> read(String source,String digest,long now){
         if(!prune(source,now))return new ArrayList<>();
         List<Map<String,String>> result=new ArrayList<>();
         for(Exchange turn:turns)

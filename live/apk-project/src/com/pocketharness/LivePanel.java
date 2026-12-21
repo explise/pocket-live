@@ -1697,7 +1697,7 @@ final class LivePanel implements AppAgent.ResultOwner {
         GoCredential.Binding bound=GoCredential.binding(Hybrid.prefs(service));
         if(bound==null){idle("Enable DeepSeek in Pocket Live first.");return;}
         String scope=conversationScope(bound,origin);
-        List<Map<String,String>> history=excerpt==null?recent.read(scope,"",SystemClock.elapsedRealtime()):Collections.emptyList();
+        List<Map<String,String>> history=PlannerContext.prior(recent,scope,"",SystemClock.elapsedRealtime(),excerpt==null && !locked());
         GoGateway gateway=new GoGateway(bound);
         pendingGateway=gateway;
         CLOUD.execute(()->{

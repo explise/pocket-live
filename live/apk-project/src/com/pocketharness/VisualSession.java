@@ -1502,7 +1502,7 @@ final class VisualSession {
     private JSONObject contextJson() {
         JSONObject context = new JSONObject();
         try {
-            List<Map<String,String>> recent=panel.recent.read(panel.conversationScope(binding,frame.window),frame.digest,now());
+            List<Map<String,String>> recent=PlannerContext.prior(panel.recent,panel.conversationScope(binding,frame.window),frame.digest,now(),true);
             if(!recent.isEmpty())context.put("recent",new org.json.JSONArray(recent));
             if (!selectedEvidence.isEmpty() && now() < contextUntil) {
                 context.put("selected", selectedEvidence);
