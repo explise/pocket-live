@@ -1,6 +1,6 @@
 # Pocket Live 0.80 · Android guide
 
-[Overview](../README.md) · [Build](#rebuild-and-verify) · [Privacy](#cloud-tools-and-privacy) · [Release checks](RELEASE.md)
+[Overview](../README.md) · [Everyday tasks](EVERYDAY.md) · [Build](#rebuild-and-verify) · [Privacy](#cloud-tools-and-privacy) · [Release checks](RELEASE.md)
 
 Pocket Live accepts English speech and text on Android 7+ (com.pocketharness.live). Basic commands run locally. Optional cloud tools can explain accessible screen text, compare items and help edit a whiteboard or draft.
 
