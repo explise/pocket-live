@@ -36,6 +36,12 @@ final class AgentStep {
         return value instanceof String?(String)value:"";
     }
 
+    static boolean evidence(AppGoal goal, ScreenBinding screen, ScreenBinding.Anchor a) {
+        return !goal.media && a!=null && !a.clickable && !a.itemRole.matches("icon|region|search|switch")
+            && !risky(a.itemLabel) && goal.matchesEvidence(a.itemLabel)
+            && (!goal.draftResult || screen.uniqueDraftSource(a.itemLabel)==a);
+    }
+
     static AgentStep parse(String reply,AppGoal goal,ScreenBinding screen,boolean canBack) throws VisualJson.Error {
         Object raw=VisualJson.parse(reply,768,3);
         if(!(raw instanceof Map))return null;
@@ -65,9 +71,7 @@ final class AgentStep {
                 if(m.size()!=1)return null;
                 break;
             case "finish":
-                if(m.size()!=2 || goal.media || a==null || a.clickable || a.itemRole.matches("icon|region|search|switch")
-                        || risky(a.itemLabel) || !goal.matchesEvidence(a.itemLabel))return null;
-                if(goal.draftResult && screen.uniqueDraftSource(a.itemLabel)!=a)return null;
+                if(m.size()!=2 || !evidence(goal,screen,a))return null;
                 break;
             default:return null;
         }

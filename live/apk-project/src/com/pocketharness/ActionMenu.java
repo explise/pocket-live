@@ -1,0 +1,45 @@
+package com.pocketharness.live;
+
+import java.util.*;
+
+/** One immutable capability snapshot per model turn. Parsing still checks argument safety. */
+final class ActionMenu {
+    final Set<String> tools;
+    final List<String> directions;
+    final Map<String,String> targets;
+
+    ActionMenu(AppGoal goal, ScreenBinding screen, AgentTrace trace) {
+        Set<String> names = new LinkedHashSet<>(Arrays.asList("wait", "stop"));
+        List<String> scroll = new ArrayList<>();
+        Map<String,String> ids = new LinkedHashMap<>();
+        if (goal.clarifications.available()) names.add("ask");
+        if (screen.scrollUp) scroll.add("up");
+        if (screen.scrollDown) scroll.add("down");
+        if (!scroll.isEmpty()) names.add("scroll");
+        if (trace.canBack()) names.add("back");
+        if (goal.media && !goal.searched) names.add("search_app");
+        for (ScreenBinding.Anchor a : screen.anchors) {
+            if (AgentStep.tappable(goal, a) && !trace.triedTap(screen, a.id)) ids.put(a.id, "tap");
+            else if (a.itemRole.equals("search")) ids.put(a.id, "search");
+            if (AgentStep.evidence(goal, screen, a)) names.add("finish");
+        }
+        names.addAll(ids.values());
+        tools = Collections.unmodifiableSet(names);
+        directions = Collections.unmodifiableList(scroll);
+        targets = Collections.unmodifiableMap(ids);
+    }
+
+    boolean permits(AgentStep step) {
+        if (step == null || !tools.contains(step.tool)) return false;
+        switch (step.tool) {
+            case "tap": case "search": return step.tool.equals(targets.get(step.id));
+            case "scroll": return directions.contains(step.text);
+            default: return true;
+        }
+    }
+
+    boolean deadEnd(AgentTrace trace) {
+        return tools.contains("back") && targets.isEmpty() && directions.isEmpty()
+            && !tools.contains("finish") && trace.waitedWithoutChange();
+    }
+}

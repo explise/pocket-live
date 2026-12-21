@@ -216,42 +216,19 @@ final class AppAgent {
     private AgentStep plan(ScreenCapture.Capture snapshot)throws Exception{
         ScreenBinding screen=snapshot.binding;
         JSONObject input=VisualGateway.input(goal.request,snapshot.frame,null,null,"[]");
-        org.json.JSONArray tools=input.getJSONArray("tools");
-        tools.put("wait").put("stop");
-        if(goal.clarifications.available())tools.put("ask");
+        ActionMenu menu=new ActionMenu(goal,screen,trace);
+        if(!goal.media && menu.deadEnd(trace))return new AgentStep("back","","");
+        input.put("tools",new org.json.JSONArray(menu.tools));
+        if(!menu.directions.isEmpty())input.put("directions",new org.json.JSONArray(menu.directions));
         if(!goal.clarifications.context().isEmpty())
             input.put("clarifications",new org.json.JSONArray(goal.clarifications.context()));
-        if(screen.scrollUp || screen.scrollDown){
-            tools.put("scroll");
-            org.json.JSONArray directions=new org.json.JSONArray();
-            if(screen.scrollUp)directions.put("up");
-            if(screen.scrollDown)directions.put("down");
-            input.put("directions",directions);
-        }
-        if(!goal.media)tools.put("finish");
-        if(trace.canBack())tools.put("back");
-        if(goal.media && !goal.searched)tools.put("search_app");
         org.json.JSONArray items=input.getJSONArray("items");
-        boolean taps=false,fields=false;
         for(int i=0;i<items.length();i++){
-            ScreenBinding.Anchor a=screen.anchors.get(i);
-            items.getJSONObject(i).remove("order");
-            if(AgentStep.tappable(goal,a) && !trace.triedTap(screen,a.id)){
-                items.getJSONObject(i).put("can","tap");taps=true;
-            }else if(a.itemRole.equals("search")){
-                items.getJSONObject(i).put("can","search");fields=true;
-            }
+            JSONObject row=items.getJSONObject(i);
+            row.remove("order");
+            String action=menu.targets.get(row.getString("id"));
+            if(action!=null)row.put("can",action);
         }
-        if(taps)tools.put("tap");
-        // A wrong path with no controls cannot improve by waiting forever.
-        // Give asynchronous content one turn to settle before backtracking.
-        if(trace.canBack() && !taps && !fields && !screen.scrollDown && !screen.scrollUp &&
-                !goal.media && trace.waitedWithoutChange()){
-            boolean evidence=false;
-            for(ScreenBinding.Anchor a:screen.anchors)if(!a.clickable && goal.matchesEvidence(a.itemLabel))evidence=true;
-            if(!evidence)return new AgentStep("back","","");
-        }
-        if(fields)tools.put("search");
         input.put("app",goal.app).put("history",new org.json.JSONArray(trace.history()));
         if(prompt==null)prompt=GoGateway.read(service.getAssets().open("action.txt"),8000);
         VisualGateway.Transport client=new VisualGateway.HttpTransport(service,snapshot.frame,snapshot.binding);
@@ -263,7 +240,8 @@ final class AppAgent {
         }
         String reply=client.complete(service,session,provider,prompt,input);
         AgentStep step=AgentStep.parse(reply,goal,screen,trace.canBack());
-        if(step!=null && step.tool.equals("stop") && trace.canBack() && !goal.media){
+        if(!menu.permits(step))return null;
+        if(step.tool.equals("stop") && trace.canBack() && !goal.media){
             // Recover only inside the task's own navigation stack, never from a
             // sensitive dialog or a form. A new snapshot still has to validate.
             boolean readOnly=true;

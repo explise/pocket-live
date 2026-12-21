@@ -26,7 +26,14 @@ public final class AppGoalTest {
         String tap="{\"tool\":\"tap\",\"id\":\"n1\"}";
         AgentStep step=AgentStep.parse(tap,goal,home,false);
         assert step!=null;
+        ActionMenu first=new ActionMenu(goal,home,trace);
+        assert first.permits(step) && !first.tools.contains("finish");
+        assert !first.permits(new AgentStep("tap","n2",""));
+        assert !first.permits(new AgentStep("back","",""));
+        assert !first.permits(new AgentStep("scroll","","down"));
         assert trace.reserve(step,home);
+        assert !new ActionMenu(goal,home,trace).permits(step);
+        assert first.permits(step);
         assert trace.triedTap(home,"n1") && !trace.triedTap(home,"n2");
         assert !trace.reserve(step,home);
         assert !trace.canBack();
