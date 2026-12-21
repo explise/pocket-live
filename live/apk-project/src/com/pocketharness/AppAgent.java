@@ -378,7 +378,7 @@ final class AppAgent {
                     trace.rejected("Screen changed before execution. Replan from new ids.");observe(160);return;
                 }
                 timing.mark(TurnTiming.Phase.DECISION);
-                execute(step,fresh.binding,fresh.frame);
+                execute(step,fresh.binding,fresh.frame,expected);
             });
         }catch(HistoryUnavailable overflow){
             deliver(expected,()->finish("Please restate the task with only the essential details."));
@@ -389,7 +389,8 @@ final class AppAgent {
         finally{transport=null;}
     }
 
-    private void execute(AgentStep step,ScreenBinding screen,ScreenFrame freshFrame){
+    private void execute(AgentStep step,ScreenBinding screen,ScreenFrame freshFrame,AgentSession.Ticket expected){
+        if(expected!=ticket || cancelled)return;
         if(!current() || screen.window==null || !screen.window.equals(ScreenCapture.activeWindow(service)) ||
                 ScreenCapture.unsafeWindow(service,screen.window)!=null){finish("The screen changed. Stopped.");return;}
         if(!step.dispatchable(goal,screen,trace)){finish("This action is unavailable.");return;}

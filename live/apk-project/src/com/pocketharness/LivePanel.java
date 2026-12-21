@@ -989,6 +989,18 @@ final class LivePanel implements AppAgent.ResultOwner {
         String text=field.command();
         defocus();
         fieldText("");
+        if(StopIntent.matches(Hybrid.strip(text)) && (appAgent!=null || reviewActive ||
+                (visualSession!=null && visualSession.pending()))){
+            boolean task=appAgent!=null || reviewActive;
+            deadlines.clear();
+            stopLocalSpeech();
+            if(visualSession!=null){
+                visualSession.cancelPendingForInterruption();
+                visualSession.stopSpeech();
+            }
+            idle(task?"Task cancelled.":"Stopped.");
+            return;
+        }
         if(reviewActive){
             String stripped=Hybrid.strip(text).trim();
             if(handleReviewUtterance(stripped))return;
@@ -1003,6 +1015,12 @@ final class LivePanel implements AppAgent.ResultOwner {
             }
             appAgent.answer(text,spoken);
             return;
+        }
+        if(appAgent!=null){
+            reset();
+            pending.clear();
+            visualSession.cancelPendingForInterruption();
+            visualSession.stopSpeech();
         }
         if(alarmQuestion.pending()){
             ClockCommand answer=alarmQuestion.take(text,Calendar.getInstance(),SystemClock.elapsedRealtime());
