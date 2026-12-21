@@ -117,13 +117,17 @@ final class AppAgent {
                 panel.sessionWorking(goal.request,"Looking for pictures");
                 observe(0);return;
             }
-            pkg=goal.media?AppGoal.YOUTUBE:Offline.resolve(service,goal.app);
-            if(pkg==null || pkg.equals(service.getPackageName()) || pkg.matches("(?i).*(bank|wallet|payment|password|authenticator|systemui|permissioncontroller).*")){
+            boolean foreground="this app".equals(goal.app);
+            if(foreground && provider==null){finish("Screen sharing is unavailable.");return;}
+            pkg=foreground?ScreenCapture.packageOf(ScreenCapture.activeWindow(service)):
+                goal.media?AppGoal.YOUTUBE:Offline.resolve(service,goal.app);
+            if(pkg==null || pkg.isEmpty() || pkg.equals(service.getPackageName()) || pkg.matches("(?i).*(bank|wallet|payment|password|authenticator|systemui|permissioncontroller).*")){
                 finish("I couldn’t find a suitable app.");return;
             }
             panel.expectVoiceApp(pkg);
-            panel.sessionWorking(goal.request,"Opening "+goal.app);
+            panel.sessionWorking(goal.request,foreground?"Checking this app":"Opening "+goal.app);
             if(!pkg.equals(ScreenCapture.packageOf(ScreenCapture.activeWindow(service)))){
+                if(foreground){finish("The app changed. Task stopped.");return;}
                 Intent launch=service.getPackageManager().getLaunchIntentForPackage(pkg);
                 if(launch==null){finish("Couldn’t find "+goal.app+".");return;}
                 service.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));

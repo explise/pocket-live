@@ -109,6 +109,12 @@ final class AppGoal {
 
     // General route is enabled only when the provider may observe the target app.
     // Local shortcuts keep their existing dispatch and work without sharing.
+    static AppGoal foreground(String raw,boolean allowModel){
+        if(!allowModel)return null;
+        String target=PlannerRoute.target(raw);
+        return target.isEmpty()?null:new AppGoal(raw,"this app",target,false);
+    }
+
     static AppGoal route(String raw,boolean allowModel){
         if(allowModel && raw!=null){
             String normalized=raw.trim().replaceAll(" +"," ").replaceFirst("[.!?]+$","")

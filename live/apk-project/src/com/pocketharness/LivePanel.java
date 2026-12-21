@@ -2711,7 +2711,9 @@ final class LivePanel implements AppAgent.ResultOwner {
         MarkorFlow.cancel();
         if(MarkorFlow.start(service,text))return;
         if(BoardActivity.launch(service,text,spoken))return;
-        if(Hybrid.explicit(text) || (Hybrid.enabled(service) && Hybrid.complex(text))){cloud(text,spoken);return;}
+        AppGoal fallback=AppGoal.foreground(text,Hybrid.visualAllowed(service) && Hybrid.allowed(text));
+        String originalWindow=fallback==null?"":window();
+        if(Hybrid.explicit(text) || (fallback==null && Hybrid.enabled(service) && Hybrid.complex(text))){cloud(text,spoken);return;}
         MailDraft draft=MailDraft.parse(text);
         if(draft!=null && !draft.name.isEmpty()){idle("");DraftActivity.launch(service,text);return;}
         if(draft!=null){
@@ -2787,6 +2789,14 @@ final class LivePanel implements AppAgent.ResultOwner {
                 LiveReply suggestion=plan.isEmpty()?PlanCard.suggest(service,text):null;
                 ui.post(() -> {
                     if (!rules.current(token)) return;
+                    if(plan.isEmpty() && fallback!=null){
+                        if(locked() || !Hybrid.visualAllowed(service) || originalWindow.isEmpty()
+                                || LiveRules.systemPrompt(originalWindow) || !originalWindow.equals(window())){
+                            idle("Open the app you want me to use and ask again.");return;
+                        }
+                        pursue(fallback,spoken,submitted);
+                        return;
+                    }
                     if(plan.isEmpty() && Hybrid.enabled(service) && Hybrid.allowed(text)){cloud(text,spoken);return;}
                     if(suggestion!=null){
                         String target=window();
