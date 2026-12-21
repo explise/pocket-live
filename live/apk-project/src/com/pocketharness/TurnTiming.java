@@ -65,6 +65,11 @@ final class TurnTiming {
         json.append(']');
     }
 
+    // Timestamp only accepted Android dispatches. Waiting is internal bookkeeping.
+    void dispatched(String tool,boolean accepted){
+        if(accepted && !"wait".equals(tool))mark(Phase.ACTION);
+    }
+
     synchronized void request(String model) {
         if (sink == null || closed || events >= 256) return;
         awaitingToken = true;

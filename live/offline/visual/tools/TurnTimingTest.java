@@ -29,6 +29,18 @@ public final class TurnTimingTest {
 
     public static void main(String[] args) {
         assert begin(Input.AUDIO,Mode.LIVE,Phase.START)==OFF;
+        Fake dispatchClock=new Fake();
+        List<String> dispatches=new ArrayList<>();
+        TurnTiming trial=new TurnTiming(Input.TYPED,Mode.LOCAL,Phase.SUBMIT,dispatchClock,dispatches::add);
+        trial.dispatched("tap",false);
+        trial.dispatched("wait",true);
+        dispatchClock.tick(7);
+        trial.dispatched("tap",true);
+        trial.finish(Outcome.UNVERIFIED);
+        trial.dispatched("back",true);
+        String row=dispatches.get(0);
+        assert row.contains("[\"ACTION\",7000000]") && row.indexOf("ACTION")==row.lastIndexOf("ACTION");
+        assert !row.contains("[\"VERIFIED\"");
         List<String> local = new ArrayList<>();
         setSink(local::add);
         try {

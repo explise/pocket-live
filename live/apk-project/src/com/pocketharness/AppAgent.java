@@ -447,7 +447,6 @@ final class AppAgent {
             timing.mark(TurnTiming.Phase.VERIFIED);
             finish(TurnTiming.Outcome.SUCCESS,"On screen · "+a.itemLabel,screen,a.itemLabel);return;
         }
-        if(!step.tool.equals("wait"))timing.mark(TurnTiming.Phase.ACTION);
         boolean dispatched=false;
         boolean video=goal.media && a!=null && AppGoal.video(a);
         try{
@@ -502,6 +501,7 @@ final class AppAgent {
                     }finally{root.recycle();}
             }
         }catch(RuntimeException blocked){dispatched=false;}
+        timing.dispatched(step.tool,dispatched);
         if(goal.image!=null){
             if(dispatched)panel.rememberPictures(screen);
             finish(dispatched?TurnTiming.Outcome.UNVERIFIED:TurnTiming.Outcome.FAILED,dispatched?"Tapped the picture.":"I couldn’t tap that picture.");return;}
@@ -553,7 +553,7 @@ final class AppAgent {
                     finish("The result changed. Stopped.");return;
                 }
                 if(goal.draftResult && resultOwner!=null && resultOwner.awaitingResult()){
-                    timing.mark(TurnTiming.Phase.VERIFIED);
+                    // The source is known, but the destination still needs user review.
                     timing.finish(TurnTiming.Outcome.UNVERIFIED);
                     cancel();
                     resultOwner.resultVerified(item.label,settled.frame,settled.binding,provider,spoken);
