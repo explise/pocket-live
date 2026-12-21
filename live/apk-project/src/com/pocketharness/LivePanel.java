@@ -993,6 +993,9 @@ final class LivePanel implements AppAgent.ResultOwner {
                 forgetQuestion();
                 completed(PhoneActions.run(service,PhoneCommand.clock(answer)));return;
             }
+            if(LiveRules.cancelled(text)){
+                forgetQuestion();idle("Alarm cancelled.");return;
+            }
         }
         if(alarmQuestion.offer(text,Calendar.getInstance(),SystemClock.elapsedRealtime())){
             reset();stopLocalSpeech();stopVoice();
@@ -1000,7 +1003,6 @@ final class LivePanel implements AppAgent.ResultOwner {
             String prompt=alarmQuestion.prompt();
             int ticket=++questionTurn;
             compose(false,prompt);
-            message.setText(prompt);message.setVisibility(View.VISIBLE);layout();
             ui.postDelayed(()->{
                 if(ticket==questionTurn && alarmQuestion.pending())idle("Alarm request expired.");
             },60000);
