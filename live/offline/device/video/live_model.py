@@ -50,6 +50,16 @@ def clean(task, goal):
         if tool not in TOOLS:
             raise ValueError('Unexpected tool')
         result['tools'].append(tool)
+    # Rebuild retry guidance from the sanitized current controls only.
+    if isinstance(task.get('recovery'), dict):
+        hint = dict(reason="No verified progress. Replan from the current controls. Do not tap headings.")
+        for tool in ('tap','search'):
+            ids = [row['id'] for row in result['items'] if row.get('can') == tool][:12]
+            if ids:
+                hint[tool] = ids
+        if 'back' in result['tools']:
+            hint['back'] = 'If this branch is unrelated, go back.'
+        result['recovery'] = hint
     for entry in task['history']:
         if isinstance(entry, dict):
             # Reconstruct only synthetic action outcomes. Never forward answers or arbitrary fields.

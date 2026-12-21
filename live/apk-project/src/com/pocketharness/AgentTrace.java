@@ -61,6 +61,7 @@ final class AgentTrace {
     boolean canBack(){return !path.isEmpty() && !returning;}
     boolean waitedWithoutChange(){return !recent.isEmpty() && recent.getLast().equals("wait → unchanged");}
     void clarified(){failures=0;pending="";add("User clarified the goal. Recheck available items.");}
+    boolean retrying(){return failures>0 && !stalled();}
     boolean stalled(){return failures>=3;}
     List<String> history(){return new ArrayList<>(recent);}
     private void add(String entry){

@@ -114,6 +114,18 @@ final class HarnessTransport implements VisualGateway.Transport {
             }
             JSONArray items=input.getJSONArray("items");
             JSONObject step=new JSONObject().put("tool","stop");
+            // Deliberately request a non-actionable heading once to exercise retry feedback.
+            if(req.contains("aurora") && new File(dir,"reject-heading").delete()){
+                for(int i=0;i<items.length();i++){
+                    JSONObject item=items.getJSONObject(i);
+                    if(!item.has("can") && "Browse".equals(item.optString("label"))){
+                        step=new JSONObject().put("tool","tap").put("id",item.getString("id"));
+                        TestHook.append(ctx,log.put("decision",step));
+                        return step.toString();
+                    }
+                }
+                throw new IllegalStateException("Missing test heading");
+            }
             if(req.contains("forecast") && !input.has("clarifications")){
                 step=new JSONObject().put("tool","ask").put("text","Which forecast should I look for?");
                 TestHook.append(ctx,log.put("decision",step));

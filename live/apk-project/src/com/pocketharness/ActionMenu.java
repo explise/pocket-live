@@ -29,6 +29,25 @@ final class ActionMenu {
         targets = Collections.unmodifiableMap(ids);
     }
 
+    // Derive hints from this observation only. Never echo a rejected model reply,
+    // a stale id, a failed query, or a screen label back as an instruction.
+    Map<String,Object> recovery(AgentTrace trace){
+        if(!trace.retrying())return Collections.emptyMap();
+        Map<String,Object> result=new LinkedHashMap<>();
+        result.put("reason","No verified progress. Replan from the current controls. Do not tap headings.");
+        for(String tool:Arrays.asList("tap","search")){
+            List<String> allowed=new ArrayList<>();
+            for(Map.Entry<String,String> entry:targets.entrySet()){
+                if(tool.equals(entry.getValue()) && entry.getKey().matches("n[0-9]{1,5}"))
+                    allowed.add(entry.getKey());
+                if(allowed.size()==12)break;
+            }
+            if(!allowed.isEmpty())result.put(tool,allowed);
+        }
+        if(tools.contains("back"))result.put("back","If this branch is unrelated, go back.");
+        return result;
+    }
+
     boolean permits(AgentStep step) {
         if (step == null || !tools.contains(step.tool)) return false;
         switch (step.tool) {

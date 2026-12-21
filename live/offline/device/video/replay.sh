@@ -39,7 +39,21 @@ run_goal(){
 }
 run_goal "Open YouTube and play something" "Playing ocean waves" false "YouTube is playing"
 run_goal "Open Fixture Video and go to History" "History" true "Opened History"
+events=/sdcard/Android/data/com.pocketharness.live/files/harness-events.jsonl
+qa shell "touch ${events%/*}/reject-heading"
 run_goal "Open Fixture Video and find Aurora" "Aurora forecast" false "Aurora forecast"
+
+qa shell cat "$events" | python3 -c '
+import json,sys
+turns=[json.loads(line) for line in sys.stdin]
+turns=[t for t in turns if t.get("request")=="Open Fixture Video and find Aurora" and "decision" in t]
+first=next(i for i,t in reversed(list(enumerate(turns))) if t["decision"].get("tool")=="tap"
+           and any(x["id"]==t["decision"]["id"] and x["label"]=="Browse" for x in t["input"]["items"]))
+retry=turns[first+1]["input"]
+assert retry["recovery"]["tap"]==[x["id"] for x in retry["items"] if x.get("can")=="tap"][:12]
+assert "recovery" not in turns[-1]["input"]
+print("PASS rejected heading, current choices, recovery reset")
+'
 
 # Exercise the current window with the cloud fixture enabled. No provider calls expected.
 events=/sdcard/Android/data/com.pocketharness.live/files/harness-events.jsonl

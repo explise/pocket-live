@@ -128,6 +128,21 @@ public final class TraceRecoveryTest {
     }
 
     public static void main(String[] args) {
+        AgentTrace retry=new AgentTrace();
+        AppGoal goal=AppGoal.route("Open Gallery and find Winter",true);
+        ScreenBinding old=screen("old",anchor("n1","Photos",0,"button"));
+        assert new ActionMenu(goal,old,retry).recovery(retry).isEmpty();
+        retry.rejected("private data n1");
+        ScreenBinding fresh=screen("new",anchor("n1","Albums",0,"text"),
+            anchor("n2","Portraits",1,"button"),anchor("n3","Delete",2,"button"));
+        java.util.Map<String,Object> hint=new ActionMenu(goal,fresh,retry).recovery(retry);
+        assert hint.get("tap").equals(Arrays.asList("n2"));
+        assert !hint.containsKey("back") && !hint.toString().contains("private") && !hint.toString().contains("Portraits");
+        retry.executed(new AgentStep("tap","n2",""),fresh,true);
+        retry.observed(true);
+        assert !retry.retrying();
+        retry.rejected("failed");retry.rejected("failed");retry.rejected("failed");
+        assert retry.stalled() && new ActionMenu(goal,fresh,retry).recovery(retry).isEmpty();
         waitAndBudget();
         failedDispatchRetry();
         duplicateLabels();

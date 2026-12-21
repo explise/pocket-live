@@ -31,6 +31,16 @@ class CatalogTest(unittest.TestCase):
         self.assertEqual(10, provider.call_count)
         self.assertEqual("decision limit", stats["failure"])
 
+    def test_recovery_only_contains_fresh_choices(self):
+        raw = dict(app='Fixture Video', request='goal', tools=['tap'], history=[],
+                   recovery=dict(reason='private',tap=['n9'],back='private'),
+                   items=[dict(id='n1',label='Library',role='text'),
+                          dict(id='n2',label='History',role='button',can='tap')])
+        hint = catalog_input(raw,'goal')['recovery']
+        self.assertEqual(['n2'],hint['tap'])
+        self.assertNotIn('back',hint)
+        self.assertNotIn('private',str(hint))
+
     def test_structured_history(self):
         row = dict(kind='OUTCOME',key='attempt1',value='tap changed',source='OBSERVATION',expires=1000)
         task = dict(app='Fixture Video', request='goal', tools=['tap'], items=[], history=[dict(row, extra='omit')])

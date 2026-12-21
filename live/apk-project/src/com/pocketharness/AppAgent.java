@@ -318,6 +318,8 @@ final class AppAgent {
         ActionMenu menu=new ActionMenu(goal,screen,trace);
         if(!goal.media && menu.deadEnd(trace) && menu.canAutoBack(screen))return new AgentStep("back","","");
         input.put("tools",new org.json.JSONArray(menu.tools));
+        java.util.Map<String,Object> recovery=menu.recovery(trace);
+        if(!recovery.isEmpty())input.put("recovery",new JSONObject(recovery));
         if(!trace.parentOptions().isEmpty())
             input.put("parentOptions",new org.json.JSONArray(trace.parentOptions()));
         if(!menu.directions.isEmpty())input.put("directions",new org.json.JSONArray(menu.directions));
