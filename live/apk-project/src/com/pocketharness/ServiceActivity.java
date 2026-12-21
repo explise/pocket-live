@@ -10,6 +10,7 @@ public final class ServiceActivity extends ReviewPage {
     static final String STORE="approved_public_service";
     private static final AtomicInteger revision=new AtomicInteger();
     private static volatile McpLookup pending;
+    private static volatile LookupApproval activeLookup;
     private volatile boolean running;
     private SharedPreferences config;
     private String query="";
@@ -24,6 +25,8 @@ public final class ServiceActivity extends ReviewPage {
     }
     static void abort(){
         revision.incrementAndGet();
+        LookupApproval lookup=activeLookup;activeLookup=null;
+        if(lookup!=null)lookup.cancel();
         McpLookup prior=pending;pending=null;
         if(prior!=null)prior.cancel();
     }
@@ -39,12 +42,18 @@ public final class ServiceActivity extends ReviewPage {
             action("Find read-only tools",()->start(url.getText().toString().trim(),null,null));
         }else{
             header("Public lookup",endpoint+"\nAllowed tool · "+config.getString("name","")+"\nOnly the reviewed query will be shared.");
+            String shownPin=config.getString("pin","");
+            String shownName=config.getString("name","");
             EditText input=field("Public query",query);
             action("Look up",()->{
                 String text=input.getText().toString().trim();
                 if(text.isEmpty() || text.length()>512 || Hybrid.sensitive(text) || text.contains("@")
                     || text.matches("(?is).*https?://.*")){status.setText("Enter a short public question without private details or URLs.");return;}
-                start(endpoint,config.getString("pin",""),text);
+                if(!endpoint.equals(config.getString("url","")) || !shownPin.equals(config.getString("pin",""))
+                        || !shownName.equals(config.getString("name",""))){
+                    display();status.setText("The service changed. Review it again.");return;
+                }
+                start(endpoint,shownPin,text);
             });
             action("Disconnect",this::disconnect);
         }
@@ -54,9 +63,18 @@ public final class ServiceActivity extends ReviewPage {
         if(running)return;
         abort();int token=revision.get();
         McpLookup client;
-        try{client=new McpLookup(endpoint,()->revision.get()==token && !locked());}
+        McpLookup.Guard guard=()->revision.get()==token && !locked() &&
+            (pin==null || (endpoint.equals(config.getString("url","")) && pin.equals(config.getString("pin",""))));
+        final LookupApproval approved;
+        try{
+            client=new McpLookup(endpoint,guard);
+            approved=pin==null?null:LookupApproval.preview(endpoint,config.getString("name",""),pin,
+                text,guard,LookupApproval.dispatch(client));
+            if(approved!=null && !approved.approve()){status.setText("Review the service again.");return;}
+        }
         catch(Exception bad){status.setText("Enter an HTTPS address without credentials or query parameters.");return;}
-        pending=client;running=true;status.setText("Checking "+endpoint);
+        pending=client;activeLookup=approved;running=true;
+        status.setText(approved==null?"Checking "+endpoint:approved.preview());
         new Thread(()->{
             try{
                 if(pin==null){
@@ -73,7 +91,7 @@ public final class ServiceActivity extends ReviewPage {
                         cancelButton();
                     });
                 }else{
-                    String result=client.lookup(pin,text);
+                    String result=approved.send().text;
                     runOnUiThread(()->{
                         if(!ready(token))return;
                         display();
@@ -87,7 +105,7 @@ public final class ServiceActivity extends ReviewPage {
     }
     private boolean ready(int token){
         if(token!=revision.get() || !active())return false;
-        running=false;pending=null;return true;
+        running=false;pending=null;activeLookup=null;return true;
     }
     protected void onStop(){
         if(running){abort();running=false;status.setText("Lookup cancelled.");}
