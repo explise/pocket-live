@@ -82,7 +82,38 @@ public final class AgentSessionTest {
                 assert s.current(live) && s.constraints().equals("Monday");
             }
         }
+        for (int seed=0; seed<100; seed++) stopSchedule(seed);
+        for (int i=0; i<20; i++) {
+            Ticket question=s.ask(s.begin("Draft",true),"Which item?");
+            if(i%2==0) assert s.end(question,State.CANCELLED);
+            else assert s.answer(question,"first")!=null;
+            clock.ms+=250+i*17;
+            assert s.answer(question,"late")==null && s.correct(question,"late")==null;
+            if(i%2==0) assert s.state()==State.CANCELLED;
+            else assert s.constraints().equals("first");
+        }
         assert sequences == 24;
-        System.out.println("AgentSession: 24 transitions, 100 shuffled callback sequences passed");
+        System.out.println("AgentSession: 24 transitions, 100 shuffled callbacks, 100 stop schedules and 20 late replies passed");
+    }
+
+    private static void stopSchedule(int seed) {
+        Time clock=new Time();
+        AgentSession owner=new AgentSession(clock);
+        List<Ticket> pending=new ArrayList<>();
+        pending.add(owner.begin("Original",seed%2==0));
+        if(seed%4>=1) pending.add(owner.ask(owner.ticket(),"Which day?"));
+        if(seed%4>=2) pending.add(owner.answer(owner.ticket(),"Tuesday"));
+        if(seed%4==3) pending.add(owner.review(owner.ticket()));
+        clock.ms=seed*173;
+        assert owner.end(owner.ticket(),State.CANCELLED);
+        Ticket replacement=seed%8<4 ? owner.begin("Replacement",false) : null;
+        Collections.shuffle(pending,new Random(seed));
+        for(Ticket stale:pending) {
+            assert !owner.current(stale) && owner.review(stale)==null;
+            assert owner.answer(stale,"late")==null && owner.correct(stale,"late")==null;
+            assert !owner.end(stale,State.COMPLETED);
+        }
+        if(replacement==null) assert owner.state()==State.CANCELLED && owner.goal().isEmpty();
+        else assert owner.current(replacement) && owner.goal().equals("Replacement");
     }
 }
