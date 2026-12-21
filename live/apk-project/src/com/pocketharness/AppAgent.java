@@ -26,6 +26,12 @@ final class AppAgent {
     private String pkg, previous="", destination="";
     private int turns, waits;
     private String prompt,lastPicture="";
+    private final List<String> route=new ArrayList<>();
+    private String pendingTool="";
+    private void rememberRoute(){
+        if(provider!=null && current())panel.navigation.remember(pkg,provider.provider,provider.consentRevision,
+            SystemClock.elapsedRealtime(),route);
+    }
     private final AgentTrace trace=new AgentTrace();
     private boolean entered, wasSilent, spoken;
     private String question="", questionWindow="", pictureDigest="";
@@ -187,9 +193,12 @@ final class AppAgent {
             goal.history.add("No change after selection. Try another result.");
         }
         if(!changed && waits++<4){observe(250);return;}
+        if(changed && !pendingTool.isEmpty())route.add(pendingTool);
+        pendingTool="";
         if(changed && !destination.isEmpty()){
             for(ScreenBinding.Anchor a:screen.anchors){
                 if(a.itemLabel.equalsIgnoreCase(destination) && !a.clickable){
+                    rememberRoute();
                     finish("Opened "+destination+".");return;
                 }
             }
@@ -230,6 +239,8 @@ final class AppAgent {
             if(action!=null)row.put("can",action);
         }
         input.put("app",goal.app).put("history",new org.json.JSONArray(trace.history()));
+        List<String> hint=panel.navigation.hint(pkg,provider.provider,provider.consentRevision,SystemClock.elapsedRealtime());
+        if(!hint.isEmpty())input.put("previousRoute",new org.json.JSONArray(hint));
         if(prompt==null)prompt=GoGateway.read(service.getAssets().open("action.txt"),8000);
         VisualGateway.Transport client=new VisualGateway.HttpTransport(service,snapshot.frame,snapshot.binding);
         transport=client;
@@ -299,6 +310,7 @@ final class AppAgent {
                     finish("The result is no longer active.");
                 return;
             }
+            rememberRoute();
             finish("On screen · "+a.itemLabel);return;
         }
         boolean dispatched=false;
@@ -355,6 +367,7 @@ final class AppAgent {
             if(dispatched)panel.rememberPictures(screen);
             finish(dispatched?"Tapped the picture.":"I couldn’t tap that picture.");return;}
         previous=screen.digest;
+        pendingTool=dispatched?step.tool:"";
         trace.executed(step,screen,dispatched);
         if(provider==null)goal.record(step.tool.equals("search_app")?"search":step.tool.equals("scroll")?"scroll":step.id,screen,dispatched);
         if(step.tool.equals("search_app"))goal.searched=true;

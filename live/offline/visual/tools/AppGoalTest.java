@@ -235,6 +235,17 @@ public final class AppGoalTest {
         assert ScreenBinding.navigationLabel("a.b","a.b:id/action_search").equals("Search");
         for(String id:new String[]{"x:id/action_search","a.b:id/search_send","a.b:id/confirm","a.b:id/search_123",null})
             assert ScreenBinding.navigationLabel("a.b",id).isEmpty();
+        NavigationMemory memory=new NavigationMemory();
+        List<String> steps=Arrays.asList("tap","back","untrusted text","tap","tap","search");
+        memory.remember("one","go",7,10,steps);
+        assert memory.hint("two","go",7,11).isEmpty();
+        assert memory.hint("one","go",7,11).equals(Arrays.asList("tap","tap","search"));
+        assert memory.hint("one","go",8,12).isEmpty();
+        assert memory.hint("one","go",7,13).isEmpty();
+        memory.remember("one","go",7,10,steps);
+        assert memory.hint("one","go",7,10+RecentTurns.TTL).isEmpty();
+        memory.remember("one","go",7,10,steps);
+        assert memory.hint("one","other",7,11).isEmpty();
         compoundDraftGoal();
         draftEvidence();
         String emojiTitle="🌊"+String.join("",Collections.nCopies(99,"a"));

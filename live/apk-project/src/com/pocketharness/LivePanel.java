@@ -29,6 +29,7 @@ final class LivePanel implements AppAgent.ResultOwner {
         imageUntil=0;
         return same && !RecentTurns.pictureReference(text).isEmpty()?imageDigest:"";
     }
+    final NavigationMemory navigation=new NavigationMemory();
     final RecentTurns recent=new RecentTurns();
     String conversationScope(GoCredential.Binding b,String window){
         return b==null || window.isEmpty()?"":b.provider+"/"+b.consentRevision+"/"+window;
@@ -46,6 +47,7 @@ final class LivePanel implements AppAgent.ResultOwner {
     private final Runnable expireConversation=()->recent.expire(SystemClock.elapsedRealtime());
     void clearConversation(){
         ui.removeCallbacks(expireConversation);
+        navigation.clear();
         imageUntil=0;recent.clear();context.clear();forgetQuestion();pending.clear();endTalk();
         reset();visualSession.beginUtterance("stop",false);idle("Conversation cleared.");
     }
@@ -654,7 +656,7 @@ final class LivePanel implements AppAgent.ResultOwner {
         BrightnessControl.cancel();
         endTalk();
         ui.removeCallbacks(expireConversation);
-        recent.clear();
+        recent.clear();navigation.clear();
         if(visualSession!=null)visualSession.close();
         reset();
         marker.clear();
