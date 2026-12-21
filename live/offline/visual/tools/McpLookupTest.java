@@ -15,6 +15,13 @@ public class McpLookupTest {
         for(String name:new String[]{"public_lookup","wrong"})
             assert tool.catalog().invoke(name,extra,Collections.singleton("service"),client,true).status==ToolResult.Status.INVALID;
         try{McpLookup.response("{\"jsonrpc\":\"2.0\",\"id\":5,\"result\":{}}",1);throw new AssertionError();}catch(java.io.IOException ok){}
+        McpLookup guarded=new McpLookup("https://example.invalid/mcp",()->{
+            throw new AssertionError("invalid query reached discovery");
+        });
+        for(String bad:new String[]{null,""," ","a@b","file://x","https://x","two\nlines","two\u2028lines"}){
+            try{guarded.lookup(tool.pin,bad);throw new AssertionError("accepted invalid query");}
+            catch(java.io.IOException expected){}
+        }
         client.cancel();
         try{client.discover();throw new AssertionError();}catch(java.io.InterruptedIOException ok){}
     }

@@ -44,8 +44,13 @@ public final class LookupApprovalTest {
             rejected(stale);
             check(calls[0]==1);
         }
-        for(String bad:new String[]{""," ","a@b","https://x","bad\u0000","line\nbreak"})
+        for(String bad:new String[]{""," ","a@b","https://x","file://x","ftp://x","bad\u0000","line\nbreak"})
             check(!LookupApproval.validQuery(bad));
+        for(String bad:new String[]{"tool\nfake","tool\u2028fake","tool\u202efake"," "}){
+            try{LookupApproval.preview("https://example.invalid",bad,"pin","query",()->true,dispatch);
+                throw new AssertionError("invalid preview");}
+            catch(IllegalArgumentException expected){}
+        }
     }
     private static void rejected(LookupApproval approval){
         boolean rejected=false;

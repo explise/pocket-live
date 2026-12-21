@@ -43,9 +43,7 @@ final class LookupApproval {
     }
 
     static boolean validQuery(String value){
-        return value!=null && !value.trim().isEmpty() && value.length()<=512
-            && !value.matches("(?s).*\\p{C}.*") && !value.contains("@")
-            && !value.matches("(?is).*https?://.*");
+        return text(value) && value.length()<=512 && !value.contains("@") && !value.contains("://");
     }
 
     String preview(){return preview;}
@@ -95,7 +93,10 @@ final class LookupApproval {
         dispatch.cancel();
     }
 
-    private static boolean text(String value){return value!=null && !value.isEmpty();}
+    private static boolean text(String value){
+        return value!=null && !value.trim().isEmpty() && value.length()<=4096
+            && !value.matches("(?s).*[\\p{C}\\p{Zl}\\p{Zp}].*");
+    }
     private static boolean validResult(String text){
         if(text==null || text.trim().isEmpty() || text.length()>2000)return false;
         for(int i=0;i<text.length();i++){

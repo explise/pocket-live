@@ -88,8 +88,9 @@ final class McpLookup implements ToolCatalog.Host {
     }
     String lookup(String pin,String query)throws Exception{
         selected=null;
+        if(pin==null || pin.isEmpty() || !LookupApproval.validQuery(query))throw new IOException();
         for(Tool tool:discover())if(tool.pin.equals(pin))selected=tool;
-        if(selected==null || query==null || query.trim().isEmpty() || query.matches("(?s).*\\p{C}.*"))throw new IOException();
+        if(selected==null)throw new IOException();
         ToolResult result=selected.catalog().invoke(LOCAL,Collections.singletonMap("query",query),
             Collections.singleton("service"),this,true,"look up");
         check();
@@ -98,7 +99,7 @@ final class McpLookup implements ToolCatalog.Host {
     }
     public Object run(ToolCatalog.Call call)throws Exception{
         check();
-        if(selected==null || !LOCAL.equals(call.tool.name) || call.args.size()!=1 || call.str("query")==null)throw new IOException();
+        if(selected==null || !LOCAL.equals(call.tool.name) || call.args.size()!=1 || !LookupApproval.validQuery(call.str("query")))throw new IOException();
         Map<?,?> response=rpc(3,"tools/call","{\"name\":"+VisualJson.quote(selected.name)+",\"arguments\":"+VisualJson.write(call.args)+"}");
         if(response.containsKey("isError") && !Boolean.FALSE.equals(response.get("isError")))throw new IOException();
         List<?> content=(List<?>)response.get("content");
