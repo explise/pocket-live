@@ -3067,6 +3067,23 @@ final class LivePanel implements AppAgent.ResultOwner {
             });
             return true;
         }
+        if(RowTotal.requested(text)){
+            String source=window();
+            int token=sessionPrepare(spoken);
+            sessionWorking("Selected items","Checking line prices");
+            READS.execute(()->{
+                RowReader page=RowReader.read(service,source);
+                List<String> prices=new ArrayList<>();
+                if(page!=null)for(Node row:page.sources)if(row.selected)prices.add(row.label);
+                String total=RowTotal.calculate(text,prices);
+                ui.post(()->{
+                    if(!rules.current(token))return;
+                    if(locked() || page==null || !window().equals(source)){idle("Show a clear selection first.");return;}
+                    completed(total);
+                });
+            });
+            return true;
+        }
         DetailText sms=DetailText.parse(text);
         if(sms!=null){
             if(prior==null || !prior.valid(window()) || !sms.matches(prior.answer)){

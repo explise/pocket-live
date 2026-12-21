@@ -30,6 +30,13 @@ final class RowReader {
         if(n.isEditable() || !pkg.equals(String.valueOf(n.getPackageName())))return;
         CharSequence data=n.getText();
         if(data==null || data.length()==0)data=n.getContentDescription();
+        if(data instanceof android.text.Spanned){
+            android.text.Spanned spans=(android.text.Spanned)data;
+            StringBuilder clean=new StringBuilder(data);
+            for(android.text.style.StrikethroughSpan old:spans.getSpans(0,data.length(),android.text.style.StrikethroughSpan.class))
+                for(int k=spans.getSpanStart(old);k<spans.getSpanEnd(old);k++)clean.setCharAt(k,' ');
+            data=clean;
+        }
         String text=data==null?"":data.toString().trim().replaceAll("\\s+"," ");
         boolean container=n.isScrollable() || String.valueOf(n.getClassName()).matches(".*(ListView|RecyclerView|ScrollView)");
         boolean start=parent==null && !container && (n.getCollectionItemInfo()!=null || n.isClickable() ||
@@ -52,7 +59,10 @@ final class RowReader {
         }
         if(budget<=0)blocked=true;
         if(start && !row.label.isEmpty()){
-            if(row.label.length()>360 || Hybrid.sensitive(row.label))return;
+            if(row.label.length()>360 || Hybrid.sensitive(row.label)){
+                if(row.selected)blocked=true;
+                return;
+            }
             rows.add(row.label);sources.add(row);
         }
     }
