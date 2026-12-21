@@ -3053,6 +3053,25 @@ final class LivePanel implements AppAgent.ResultOwner {
             });
             return true;
         }
+        if(text.matches("(?i).*(?:checklist|to.do list).*\\b(?:messages?|conversation|thread|updates?)\\b.*")){
+            int token=sessionPrepare(spoken);
+            String source=window();
+            sessionWorking("Checklist","Reading selected messages");
+            READS.execute(()->{
+                SelectedMessages picked=SelectedMessages.read(service,source,5);
+                ui.post(()->{
+                    if(!rules.current(token))return;
+                    if(locked() || !source.equals(window()) || picked==null){
+                        idle("Select up to five messages in one conversation.");return;
+                    }
+                    idle("");
+                    try{service.startActivity(new Intent(service,ChecklistActivity.class)
+                        .putStringArrayListExtra("lines",picked.lines).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}
+                    catch(RuntimeException blocked){idle("Couldn’t open the checklist review.");}
+                });
+            });
+            return true;
+        }
         if(CalendarDraft.requested(text)){
             int token=sessionPrepare(spoken);
             String source=window();

@@ -120,6 +120,12 @@ public final class BoardActivity extends Activity {
         else if(mode==BoardNotes.Request.NEW_LIST || mode==BoardNotes.Request.SHOW_LIST || mode==BoardNotes.Request.RESUME_LIST)board.checklist=true;
         if(lookup!=null && lookup.create){board.title=lookup.title;save();}
         String reviewed=getIntent().getStringExtra("reviewedTitle");
+        java.util.ArrayList<String> items=getIntent().getStringArrayListExtra("reviewedItems");
+        if(state==null && mode==BoardNotes.Request.NEW_LIST && items!=null && board.notes.isEmpty()){
+            board.title="Action items";
+            board.notes.addAll(items);
+            save();
+        }
         if(state==null && reviewed!=null && board.notes.isEmpty()
                 && (mode==BoardNotes.Request.CREATE || mode==BoardNotes.Request.NEW_LIST)){
             // Input is data. Never run a screen label through the board command parser.
@@ -162,7 +168,7 @@ public final class BoardActivity extends Activity {
         button.setOnClickListener(v->toggle());micIcon.setOnClickListener(v->toggle());
         LinearLayout.LayoutParams box=new LinearLayout.LayoutParams(-1,-2);box.setMargins(dp(16),dp(8),dp(16),dp(20));
         page.addView(dock,box);setContentView(page);render(false);pauseMic(null);
-        startWhenReady=reviewed==null && state==null && (matches!=null ? getIntent().getBooleanExtra("spoken",false) : (mode!=BoardNotes.Request.SHOW && mode!=BoardNotes.Request.SHOW_LIST));
+        startWhenReady=items==null && reviewed==null && state==null && (matches!=null ? getIntent().getBooleanExtra("spoken",false) : (mode!=BoardNotes.Request.SHOW && mode!=BoardNotes.Request.SHOW_LIST));
     }
     private Sketch sketch;
     private SketchView diagram;

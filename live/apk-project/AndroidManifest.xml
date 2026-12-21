@@ -43,6 +43,7 @@
         <activity android:name=".AvailabilityActivity" android:exported="false" android:excludeFromRecents="true" />
         <activity android:name=".ServiceActivity" android:exported="false" android:excludeFromRecents="true" />
         <activity android:name=".DirectionsActivity" android:exported="false" android:excludeFromRecents="true" />
+        <activity android:name=".ChecklistActivity" android:exported="false" android:excludeFromRecents="true" />
         <activity android:name=".MemoryActivity" android:exported="false" />
         <activity android:name=".BoardActivity" android:exported="false" />
         <activity android:name=".MessageActivity" android:exported="false" android:taskAffinity="com.pocketharness.live.message" android:excludeFromRecents="true" android:theme="@android:style/Theme.Material.Dialog.NoActionBar" />
