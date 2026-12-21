@@ -10,7 +10,10 @@ import java.util.*;
 
 public final class PhotosActivity extends VoiceReview {
     private ArrayList<String> photos;
-    private int generation;
+    private volatile int generation;
+    private int shown;
+    private static final java.util.concurrent.ExecutorService PREVIEWS=
+        java.util.concurrent.Executors.newSingleThreadExecutor();
     private boolean foreground,checking;
     @Override protected void onCreate(Bundle saved){
         super.onCreate(saved);
@@ -33,6 +36,7 @@ public final class PhotosActivity extends VoiceReview {
         super.onSaveInstanceState(out);out.putStringArrayList("selection",photos);
     }
     @Override protected void onPause(){foreground=false;super.onPause();}
+    @Override protected void onDestroy(){generation++;super.onDestroy();}
     @Override protected void onResume(){super.onResume();foreground=true;}
     @Override protected void onActivityResult(int id,int result,Intent data){
         super.onActivityResult(id,result,data);
@@ -50,6 +54,7 @@ public final class PhotosActivity extends VoiceReview {
     }
     private void render(){
         int token=++generation;
+        shown=0;
         int count=PickedPhotos.remaining(photos).size();
         header("Review photos",count+" selected · Numbers follow picker order");
         for(int i=1;i<photos.size();i++)if(photos.get(i)!=null){
@@ -58,18 +63,27 @@ public final class PhotosActivity extends VoiceReview {
             ImageView image=new ImageView(this);image.setContentDescription("Photo "+n);
             image.setAdjustViewBounds(true);image.setMaxHeight(style.dp(110));
             add(style.label("Photo "+n,16,Color.WHITE));add(image);
-            new Thread(()->{
+            PREVIEWS.execute(()->{
+                if(token!=generation || isDestroyed())return;
                 try{
                     Bitmap preview=thumbnail(uri);
                     if(preview==null)throw new IOException();
-                    runOnUiThread(()->{if(active() && token==generation)image.setImageBitmap(preview);});
+                    runOnUiThread(()->{
+                        if(active() && token==generation){
+                            image.setImageBitmap(preview);
+                            shown++;
+                            if(shown==count)share.setEnabled(true);
+                        }
+                    });
                 }catch(Exception bad){runOnUiThread(()->{if(token==generation)missing(n);});}
-            },"PhotoPreview").start();
+            });
         }
         controls("Remove photo two");
-        action("Open share sheet · "+count,this::check);
+        share=action("Open share sheet · "+count,this::check);
+        share.setEnabled(false);
         cancelButton();
     }
+    private TextView share;
     private Bitmap thumbnail(Uri uri)throws IOException{
         BitmapFactory.Options opts=new BitmapFactory.Options();opts.inJustDecodeBounds=true;
         try(InputStream stream=getContentResolver().openInputStream(uri)){BitmapFactory.decodeStream(stream,null,opts);}
@@ -86,7 +100,7 @@ public final class PhotosActivity extends VoiceReview {
     }
     private void missing(int n){status.setText("Photo "+n+" is unavailable. Remove it or choose again.");}
     private void check(){
-        if(checking)return;
+        if(checking || shown!=PickedPhotos.remaining(photos).size())return;
         stop();checking=true;
         int token=generation;
         ArrayList<String> reviewed=new ArrayList<>(photos);
