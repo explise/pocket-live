@@ -29,8 +29,17 @@ public final class PostconditionTest {
         assert !AppGoal.route("Open Gallery and find Aurora and then leave",true).exactLookup("Aurora");
         assert !AppGoal.route("Open Gallery and find Aurora and draft an email about it",true).exactLookup("Aurora");
         assert !AppGoal.route("Open YouTube and play Aurora",true).exactLookup("Aurora");
+        AgentStep exact=lookup.visibleLookup(after);
+        assert exact!=null && exact.tool.equals("finish") && exact.dispatchable(lookup,after,new AgentTrace());
+        assert lookup.visibleLookup(before)==null;
+        assert lookup.visibleLookup(s("partial",a("n1","Aurora forecast",false)))==null;
+        assert lookup.visibleLookup(s("mixed",a("n1","Aurora",false),a("n2","aurora",true)))==null;
+        assert lookup.visibleLookup(new ScreenBinding("t","go",1,"app / 1","d",1,100,after.anchors,false,false,false,true))==null;
+        assert AppGoal.route("Open Gallery and find Aurora and put it on a new board",true).visibleLookup(after)==null;
+        assert AppGoal.route("Open YouTube and play Aurora",true).visibleLookup(after)==null;
+        assert AppGoal.route("Open Gallery and find Aurora then open Maps",true).visibleLookup(after)==null;
         assert lookup.clarifications.answer("Which album?", "Winter");
-        assert !lookup.exactLookup("Aurora");
+        assert !lookup.exactLookup("Aurora") && lookup.visibleLookup(after)==null;
         ScreenBinding.Anchor field=new ScreenBinding.Anchor("n1","Aurora","search","",0,0,100,30,
             "Aurora","EditText",0,0,100,30,false,"");
         assert Postcondition.destination(before,s("field",field),"Aurora")!=Postcondition.Verdict.VERIFIED;

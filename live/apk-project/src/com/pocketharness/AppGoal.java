@@ -168,13 +168,31 @@ final class AppGoal {
         return new AppGoal(s,app,objective,false);
     }
 
-    // A find request can be verified locally only after the planner has selected
-    // the exact label. Never infer a destination from a partial or corrected query.
+    private String lookupTarget(){
+        if(media || draftResult || image!=null || !clarifications.context().isEmpty()
+                || !topic.matches("(?i)(?:find|locate|look for|search for) .+"))return "";
+        return PlannerRoute.target(topic);
+    }
+
     boolean exactLookup(String label){
-        if(media || draftResult || image!=null || label==null || !clarifications.context().isEmpty()
-                || !topic.matches("(?i)(?:find|locate|look for|search for) .+"))return false;
-        String target=PlannerRoute.target(topic);
+        String target=lookupTarget();
         return !target.isEmpty() && target.equalsIgnoreCase(label) && !AgentStep.risky(label);
+    }
+
+    // A unique, noninteractive text result can satisfy a lookup without any tap.
+    // The runner still rechecks the frame and validates finish against the fresh menu.
+    AgentStep visibleLookup(ScreenBinding screen){
+        if(screen==null || screen.hasEditor)return null;
+        String target=lookupTarget();
+        if(target.isEmpty())return null;
+        for(ScreenBinding.Anchor a:screen.anchors){
+            if(!a.itemLabel.equalsIgnoreCase(target))continue;
+            if(!"text".equals(a.itemRole) || screen.uniqueDraftSource(a.itemLabel)!=a
+                    || a.targetRole.matches("(?i).*(EditText|AutoComplete|Button|Switch|Toggle|CheckBox|SeekBar).*")
+                    || !AgentStep.evidence(this,screen,a))return null;
+            return new AgentStep("finish",a.id,"");
+        }
+        return null;
     }
 
     boolean matchesEvidence(String label){

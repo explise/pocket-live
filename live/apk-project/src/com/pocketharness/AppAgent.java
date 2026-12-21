@@ -135,13 +135,14 @@ final class AppAgent {
             }
             panel.expectVoiceApp(pkg);
             panel.sessionWorking(goal.request,foreground?"Checking this app":"Opening "+goal.app);
-            if(!pkg.equals(ScreenCapture.packageOf(ScreenCapture.activeWindow(service)))){
+            boolean alreadyOpen=pkg.equals(ScreenCapture.packageOf(ScreenCapture.activeWindow(service)));
+            if(!alreadyOpen){
                 if(foreground){finish("The app changed. Task stopped.");return;}
                 Intent launch=service.getPackageManager().getLaunchIntentForPackage(pkg);
                 if(launch==null){finish("Couldn’t find "+goal.app+".");return;}
                 service.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             }
-            observe(400);
+            observe(alreadyOpen && !goal.media && !goal.draftResult?0:400);
         }catch(RuntimeException blocked){finish("Couldn’t open "+goal.app+".");}
     }
 
@@ -322,6 +323,8 @@ final class AppAgent {
 
     private AgentStep plan(ScreenCapture.Capture snapshot)throws Exception{
         ScreenBinding screen=snapshot.binding;
+        AgentStep visible=goal.visibleLookup(screen);
+        if(visible!=null && !Hybrid.sensitive(screen.anchor(visible.id).itemLabel))return visible;
         List<java.util.Map<String,String>> recent=PlannerContext.prior(panel.recent,
             panel.conversationScope(provider,screen.window),screen.digest,SystemClock.elapsedRealtime(),
             current() && !goal.draftResult);
