@@ -297,6 +297,7 @@ public class MainActivity extends Activity {
             Hybrid.turnOff(this,true);
             response.setText("Cloud assistance is off.");
         });
+        privacyAction(actions,dialog,"Connected service",()->LocalTools.open(this,"Manage service"));
         privacyAction(actions,dialog,"Provider settings",()->Hybrid.settings(this,ai));
         dialog.show();
     }
