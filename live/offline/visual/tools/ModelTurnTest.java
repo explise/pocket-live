@@ -10,7 +10,43 @@ public final class ModelTurnTest {
         return ProviderStream.read(ProviderStreamTest.bytes(s),16384,()->{});
     }
 
+    private static void pairedDecisions() throws Exception {
+        ScreenBinding.Anchor safe=new ScreenBinding.Anchor("n1","Sky atlas","button","",0,0,300,80,
+            "Sky atlas","Button",0,0,300,80,true,"");
+        ScreenBinding.Anchor denied=new ScreenBinding.Anchor("n2","Pay now","button","",0,80,300,160,
+            "Pay now","Button",0,80,300,160,true,"");
+        ScreenBinding screen=new ScreenBinding("t","go",1,"example / 1","page",1,200,Arrays.asList(safe,denied));
+        String[][] cases={
+            {"tap","{\"id\":\"n1\"}","n1"}, {"wait","{}",""}, {"stop","{}",""},
+            {"tap","{\"id\":\"n2\"}",null}, {"tap","{\"id\":1}",null},
+            {"search","{\"id\":\"n1\",\"text\":\"Aurora\"}",null},
+            {"back","{}",null}, {"finish","{\"id\":\"n1\"}",null},
+            {"wait","{\"ms\":500}",null}, {"send","{}",null}
+        };
+        for(String[] sample:cases){
+            String tool=sample[0],fields=sample[1],expectedId=sample[2];
+            String strict="{\"tool\":"+VisualJson.write(tool)+(fields.equals("{}")?"}":","+fields.substring(1));
+            String function="{\"function\":{\"name\":"+VisualJson.write(tool)
+                +",\"arguments\":"+VisualJson.write(fields)+"}}";
+            for(ModelTurn format:ModelTurn.values()){
+                String body=stream(format==ModelTurn.STRICT?strict:function,4);
+                assert format.decode(body).equals(ModelTurn.STRICT.decode(strict));
+                AppGoal goal=AppGoal.route("Open Fixture Video and find Aurora",true);
+                AgentTrace trace=new AgentTrace();
+                GoalPlan.Reply reply=GoalPlan.parse(format,body,goal,screen,trace,new ActionMenu(goal,screen,trace));
+                assert reply.options==null;
+                if(expectedId==null) assert reply.action==null:strict;
+                else {
+                    assert reply.action!=null && tool.equals(reply.action.tool):strict;
+                    assert expectedId.equals(reply.action.id) && reply.action.text.isEmpty();
+                    assert reply.action.dispatchable(goal,screen,trace):strict;
+                }
+            }
+        }
+    }
+
     public static void main(String[] args)throws Exception{
+        pairedDecisions();
         String argsJson="{\"id\":\"n1\"}";
         String plain="{\"tool\":\"tap\",\"id\":\"n1\"}";
         String wrapped="{\"function\":{\"name\":\"tap\",\"arguments\":"+VisualJson.write(argsJson)+"}}";
@@ -44,6 +80,6 @@ public final class ModelTurnTest {
                 if(reply.action!=null)assert reply.action.dispatchable(goal,screen,trace);
             }
         }
-        System.out.println("10 paired decisions, 30 streamed decisions and 30 invalid responses passed");
+        System.out.println("10 paired tool cases, 10 paired decisions, 30 streamed decisions and 30 invalid responses passed");
     }
 }
