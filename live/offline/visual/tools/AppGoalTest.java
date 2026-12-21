@@ -26,6 +26,10 @@ public final class AppGoalTest {
         String tap="{\"tool\":\"tap\",\"id\":\"n1\"}";
         AgentStep step=AgentStep.parse(tap,goal,home,false);
         assert step!=null;
+        assert step.dispatchable(goal,home,trace);
+        assert !step.dispatchable(goal,screen("Check out"),trace);
+        assert !new AgentStep("send","n1","").dispatchable(goal,home,trace);
+        assert !new AgentStep("tap","n1","yes").dispatchable(goal,home,trace);
         ActionMenu first=new ActionMenu(goal,home,trace);
         String planned=tap.substring(0,tap.length()-1)+",\"plan\":{\"stages\":[\"browse\",\"verify\"],\"progress\":1}}";
         GoalPlan.Reply r=GoalPlan.parse(planned,goal,home,trace,first);

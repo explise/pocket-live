@@ -1,23 +1,27 @@
 package com.pocketharness.live;
 
 import java.util.*;
-import java.util.regex.Pattern;
 
 /** Provider replies select a single operation. No coordinates, scripts, intents or app identifiers. */
 final class AgentStep {
     final String tool,id,text;
     AgentStep(String tool,String id,String text){this.tool=tool;this.id=id;this.text=text;}
 
-    private static final Pattern COMMIT=Pattern.compile("(?iu)\\b(send|submit|post|publish|reply|share|forward|call|dial|message|invite|"
-        +"pay|purchase|checkout|buy|order|book now|reserve|cart|donate|subscribe|unsubscribe|trial|upgrade|join|rent|transfer|"
-        +"delete|remove|erase|discard|clear|reset|uninstall|install|download|upload|save|edit|change|update|add|create|"
-        +"allow|grant|enable|disable|toggle|agree|consent|accept|decline|approve|authorize|confirm|continue|cancel|apply|"
-        +"sign in|log in|login|logout|sign out|log out|register|connect|pair|password|account|permission|security|"
-        +"like|dislike|follow|unfollow|block|report|record|camera|microphone|sponsored|advertisement|ad|open link|visit site|"
-        +"ok|yes|no|done|start trial|start now)\\b");
-
     static boolean risky(String label){
-        return label==null || COMMIT.matcher(label).find() || label.matches("(?is).*(?:https?://|www\\.|@|\\p{Cf}).*");
+        return ActionGate.risky(label);
+    }
+
+    boolean dispatchable(AppGoal goal, ScreenBinding screen, AgentTrace trace) {
+        ScreenBinding.Anchor a = screen.anchor(id);
+        if (!ActionGate.permits(tool, id, text, a == null ? null : a.itemLabel,
+                a == null ? null : a.targetLabel)) return false;
+        if (!new ActionMenu(goal, screen, trace).permits(this)) return false;
+        switch (tool) {
+            case "finish": return evidence(goal, screen, a);
+            case "search": case "search_app": return literal(goal, text);
+            case "ask": return goal.clarifications.accepts(text);
+            default: return true; // ActionGate and the local menu both allow this operation.
+        }
     }
 
     static boolean tappable(AppGoal goal,ScreenBinding.Anchor a){
@@ -82,8 +86,7 @@ final class AgentStep {
     }
 
     private static boolean literal(AppGoal goal,String text){
-        if(text.isEmpty() || text.length()>105 || !text.equals(text.trim()) ||
-           text.matches("(?s).*[\\p{C}@;<>].*") || text.contains("://"))return false;
+        if(!ActionGate.query(text))return false;
         if(goal.media && goal.topic.isEmpty() && text.equals("popular videos"))return true;
         return goal.request.toLowerCase(Locale.ROOT).contains(text.toLowerCase(Locale.ROOT)) || goal.clarifications.contains(text);
     }

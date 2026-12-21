@@ -378,6 +378,7 @@ final class AppAgent {
     private void execute(AgentStep step,ScreenBinding screen,ScreenFrame freshFrame){
         if(!current() || screen.window==null || !screen.window.equals(ScreenCapture.activeWindow(service)) ||
                 ScreenCapture.unsafeWindow(service,screen.window)!=null){finish("The screen changed. Stopped.");return;}
+        if(!step.dispatchable(goal,screen,trace)){finish("This action is unavailable.");return;}
         if(plan!=null && !step.tool.equals("ask"))panel.sessionWorking(goal.request,plan.caption());
         if(step.tool.equals("ask")){ask(step.text,screen);return;}
         choice=null;options=null;

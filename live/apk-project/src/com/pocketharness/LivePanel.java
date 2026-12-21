@@ -443,6 +443,14 @@ final class LivePanel implements AppAgent.ResultOwner {
     VisualSession visualSession;
     final AgentSession agentSession=new AgentSession(SystemClock::elapsedRealtime);
     private AgentSession.Ticket reviewTicket;
+    private ActionGate.Approval reviewScope;
+
+    private String draftDestination(){
+        if(destination==AppGoal.Destination.MAIL)return "email";
+        if(destination==AppGoal.Destination.BOARD)return "board";
+        if(destination==AppGoal.Destination.LIST)return "checklist";
+        return "";
+    }
     private TaskRun taskRun;
     private AppGoal.Destination destination=AppGoal.Destination.NONE;
     private long taskGeneration, taskStartedAt;
@@ -1243,6 +1251,7 @@ final class LivePanel implements AppAgent.ResultOwner {
     }
 
     private void clearTaskRun(){
+        reviewScope=null;
         boolean hadVoice=reviewVoiceTicket!=0;
         ui.removeCallbacks(reviewTimeout);
         ui.removeCallbacks(reviewRecheck);
@@ -1255,6 +1264,7 @@ final class LivePanel implements AppAgent.ResultOwner {
     }
 
     private void failTask(String message){
+        reviewScope=null;
         AgentSession.State reason=locked()?AgentSession.State.LOCKED:
             reviewProvider!=null && !reviewConsentCurrent(reviewProvider)?
                 AgentSession.State.PROVIDER_CHANGED:AgentSession.State.CANCELLED;
@@ -1292,6 +1302,10 @@ final class LivePanel implements AppAgent.ResultOwner {
         }
         reviewTicket=agentSession.review(agentSession.ticket());
         if(reviewTicket==null){failTask("Task expired.");return;}
+        // Bind what is shown. Only the existing explicit acceptance path can consume it.
+        reviewScope=ActionGate.reviewed(reviewTicket.taskId,reviewTicket.revision,
+            "prepare_draft",draftDestination(),label,now,TaskRun.TTL_MS-(now-taskStartedAt));
+        if(reviewScope==null){failTask("Invalid review.");return;}
         appAgent=null;
         marker.clear();
         context.clear();
@@ -1419,7 +1433,10 @@ final class LivePanel implements AppAgent.ResultOwner {
         }
         if(!agentSession.current(reviewTicket)){failTask("The result expired. Nothing opened.");return;}
         String label=taskRun.take(generation,now);
-        if(label.isEmpty()){
+        ActionGate.Approval scope=reviewScope;
+        reviewScope=null;
+        if(label.isEmpty() || scope==null || !scope.consume(reviewTicket.taskId,reviewTicket.revision,
+                "prepare_draft",draftDestination(),label,now)){
             boolean expired=taskRun.stage()==TaskRun.Stage.EXPIRED;
             failTask(expired?"The result expired. Nothing opened.":"The review is no longer active.");
             return;
