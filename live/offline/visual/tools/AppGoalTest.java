@@ -105,6 +105,16 @@ public final class AppGoalTest {
         String ask="{\"tool\":\"ask\",\"text\":\"Which forecast should I find?\"}";
         AgentStep question=AgentStep.parse(ask,goal,screen,false);
         assert question!=null && question.tool.equals("ask");
+        ScreenBinding options=screen("Weekend","Today","Send","OTP","Today");
+        AgentTrace trace=new AgentTrace();
+        ActionMenu menu=new ActionMenu(goal,options,trace);
+        String pair=ask.substring(0,ask.length()-1)+",\"choices\":[\"n2\",\"n1\"]}";
+        AgentStep numbered=GoalPlan.parse(pair,goal,options,trace,menu).action;
+        assert numbered.text.equals("Which forecast should I find — 1. Today or 2. Weekend?");
+        for(String id:new String[]{"n2","n3","n4","n5","n99"}){
+            try{GoalPlan.parse(pair.replace("n1",id),goal,options,trace,menu);throw new AssertionError(id);}
+            catch(VisualJson.Error expected){}
+        }
         for(String bad:new String[]{"What is the OTP?","What is your password?","Which one? Are you sure?",
             "Can I grant permission?","Which one","Send me a PIN?","Which number 5551234567?"})
             assert AgentStep.parse(ask.replace(question.text,bad),goal,screen,false)==null:bad;

@@ -38,6 +38,28 @@ final class GoalPlan {
         if(!(raw instanceof Map))throw new VisualJson.Error("shape");
         Map<?,?> root=(Map<?,?>)raw;
         GoalPlan plan=root.containsKey("plan")?parsePlan(root.remove("plan")):null;
+        if(root.containsKey("choices")){
+            if(!"ask".equals(root.get("tool")) || root.size()!=3)throw new VisualJson.Error("choices");
+            String prompt=AgentStep.field(root,"text");
+            Object choices=root.get("choices");
+            if(!goal.clarifications.accepts(prompt) || !(choices instanceof List)
+                    || ((List<?>)choices).size()!=2)throw new VisualJson.Error("question");
+            List<String> labels=new ArrayList<>();
+            for(Object id:(List<?>)choices){
+                ScreenBinding.Anchor anchor=id instanceof String?screen.anchor((String)id):null;
+                if(anchor==null || (!"tap".equals(menu.targets.get(id)) && !AgentStep.evidence(goal,screen,anchor)))
+                    throw new VisualJson.Error("choice id");
+                String label=anchor.itemLabel.trim();
+                if(label.length()>36 || !label.matches("[A-Za-z0-9][A-Za-z0-9 '()-]*"))
+                    throw new VisualJson.Error("choice label");
+                labels.add(label);
+            }
+            if(labels.get(0).equalsIgnoreCase(labels.get(1)))throw new VisualJson.Error("duplicate");
+            // Keep the numbered order in the question for voice replies like "the second one".
+            String line=prompt.substring(0,prompt.length()-1)+" — 1. "+labels.get(0)+" or 2. "+labels.get(1)+"?";
+            if(!goal.clarifications.accepts(line))throw new VisualJson.Error("unsafe choices");
+            return new Reply(plan,new AgentStep("ask","",line));
+        }
         AgentStep step=AgentStep.parseTool(root,goal,screen,trace.canBack());
         if(!menu.permits(step))return new Reply(null,null);
         return new Reply(plan,step);

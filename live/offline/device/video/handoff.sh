@@ -210,7 +210,9 @@ def plan_decision(input_object, query, answer, clarify, store):
     candidates = result_candidates(items, query)
     if candidates:
         if clarify:
-            return {"tool": "ask", "text": "Which record should I use?"}
+            store["choices"] = [row["label"] for row in candidates]
+            return {"tool": "ask", "text": "Which record should I use?",
+                    "choices": [row["id"] for row in candidates]}
         store["label"] = candidates[0]["label"]
         return {"tool": "finish", "id": candidates[0]["id"]}
     for item in items:
@@ -311,7 +313,10 @@ def run_to_review(goal, query, answer=None, clarify=False, spoken_answer=False, 
             if panel.count(label) != 1:
                 raise RuntimeError("Title should appear once on review card: " + panel)
             return current, panel, label
-        if clarify and not answered and "Which record should I use?" in panel:
+        if clarify and not answered and "Which record should I use" in panel:
+            choices = store["choices"]
+            if ("1. " + choices[0] + " or 2. " + choices[1] + "?") not in panel:
+                raise RuntimeError("Missing numbered options on review question: " + panel)
             hook("request", "--es text " + shlex.quote(answer) + " --ez spoken "
                  + ("true" if spoken_answer else "false"))
             answered = True
