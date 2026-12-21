@@ -84,6 +84,12 @@ public final class BoardActivity extends Activity {
         try{c.startActivity(intent);HarnessService.stopLive();return true;}
         catch(ActivityNotFoundException|SecurityException unavailable){return false;}
     }
+    static void fromReviewedTitle(Context context,String title,boolean checklist){
+        context.startActivity(new Intent(context,BoardActivity.class)
+            .putExtra("mode",(checklist?BoardNotes.Request.NEW_LIST:BoardNotes.Request.CREATE).name())
+            .putExtra("reviewedTitle",title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         style=new LiveStyle(this);
@@ -109,6 +115,13 @@ public final class BoardActivity extends Activity {
         if(state!=null)board.checklist=state.getBoolean("list");
         else if(mode==BoardNotes.Request.NEW_LIST || mode==BoardNotes.Request.SHOW_LIST || mode==BoardNotes.Request.RESUME_LIST)board.checklist=true;
         if(lookup!=null && lookup.create){board.title=lookup.title;save();}
+        String reviewed=getIntent().getStringExtra("reviewedTitle");
+        if(state==null && reviewed!=null && board.notes.isEmpty()
+                && (mode==BoardNotes.Request.CREATE || mode==BoardNotes.Request.NEW_LIST)){
+            // Input is data. Never run a screen label through the board command parser.
+            board.notes.add(reviewed);
+            save();
+        }
         getWindow().setStatusBarColor(PAPER);getWindow().setNavigationBarColor(PAPER);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | (Build.VERSION.SDK_INT>=26?View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:0));
         LinearLayout page=new LinearLayout(this){
@@ -145,7 +158,7 @@ public final class BoardActivity extends Activity {
         button.setOnClickListener(v->toggle());micIcon.setOnClickListener(v->toggle());
         LinearLayout.LayoutParams box=new LinearLayout.LayoutParams(-1,-2);box.setMargins(dp(16),dp(8),dp(16),dp(20));
         page.addView(dock,box);setContentView(page);render(false);pauseMic(null);
-        startWhenReady=state==null && (matches!=null ? getIntent().getBooleanExtra("spoken",false) : (mode!=BoardNotes.Request.SHOW && mode!=BoardNotes.Request.SHOW_LIST));
+        startWhenReady=reviewed==null && state==null && (matches!=null ? getIntent().getBooleanExtra("spoken",false) : (mode!=BoardNotes.Request.SHOW && mode!=BoardNotes.Request.SHOW_LIST));
     }
     private Sketch sketch;
     private SketchView diagram;

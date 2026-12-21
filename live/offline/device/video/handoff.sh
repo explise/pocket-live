@@ -288,7 +288,7 @@ def start_fixture(reverse=False):
                12, "Pocket Live panel did not start")
 
 
-def run_to_review(goal, query, answer=None, clarify=False, spoken_answer=False, timeout=75):
+def run_to_review(goal, query, answer=None, clarify=False, spoken_answer=False, timeout=75, action="Prepare draft"):
     store = {"label": None}
     hook("request", "--es text " + shlex.quote(goal) + " --ez spoken false")
     deadline = time.time() + timeout
@@ -298,7 +298,7 @@ def run_to_review(goal, query, answer=None, clarify=False, spoken_answer=False, 
         poll_provider(query, answer, clarify, store)
         current = state("review")
         panel = current.get("panel", "")
-        if {"Review result", "Prepare draft", "Cancel"}.issubset(panel.split(" | ")):
+        if {"Review result", action, "Cancel"}.issubset(panel.split(" | ")):
             label = store.get("label")
             if not label:
                 raise RuntimeError("Planner reached review without a selected label")
@@ -605,6 +605,24 @@ def main():
                              "draft_opened": False})
     print("PASS run7 exact topic navigation continued to review")
 
+    # The destination is chosen by the original command, never by the planner.
+    for destination, action in [("whiteboard", "Create board"), ("checklist", "Create checklist")]:
+        start_fixture()
+        goal = "In Fixture Video, find Orchard and put it on a new " + destination
+        _, _, label = run_to_review(goal, "Orchard", "the second one", clarify=True, action=action)
+        if label != "Orchard schedule":
+            raise RuntimeError("Unexpected board source")
+        hook("request", "--es text " + shlex.quote(action) + " --ez spoken true")
+        wait_foreground(["com.pocketharness.live", "BoardActivity"], 18, destination)
+        nodes = app_nodes(ui_dump(destination), "com.pocketharness.live")
+        if sum(n.get("text") == label for n in nodes) != 1:
+            raise RuntimeError("Expected one note in " + destination)
+        listed = any("Item 1, " + label == n.get("content-desc") for n in nodes)
+        if listed != (destination == "checklist"):
+            raise RuntimeError("Unexpected board type")
+        evidence["runs"].append({"case": destination, "selected_title": label, "verified": True})
+        print("PASS reviewed transfer to", destination)
+
     # Withhold a reply from HarnessTransport to force its real 20s timeout.
     # A previous selection must never become the fallback for a failed task.
     start_fixture(reverse=False)
@@ -624,7 +642,7 @@ def main():
     print("PASS run8 missing provider response stopped safely")
 
     (EVIDENCE / "summary.json").write_text(json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    print("HANDOFF PASS: 8 deterministic review cases on disposable PocketLiveQA; destination proof in", EVIDENCE)
+    print("HANDOFF PASS: 10 deterministic review cases on disposable PocketLiveQA; destination proof in", EVIDENCE)
 
 
 if __name__ == "__main__":

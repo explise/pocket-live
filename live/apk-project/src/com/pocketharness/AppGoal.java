@@ -13,6 +13,21 @@ final class AppGoal {
     final String request, app, topic;
     final boolean media;
     final ImageRequest image;
+    enum Destination {
+        NONE(""), MAIL("Prepare draft"), BOARD("Create board"), LIST("Create checklist");
+        final String action;
+        Destination(String action){this.action=action;}
+        boolean accepts(String words){
+            if(this==MAIL)return words.matches("^(?:please )?prepare (?:the )?draft$");
+            return this!=NONE && words.replaceFirst("^please ","").replaceFirst("^create (?:a |the )?(?:new )?","create ")
+                .equalsIgnoreCase(action);
+        }
+    }
+    // The user chooses the destination. The provider sees only the browse clause.
+    private static final Pattern LOCAL_DESTINATION=Pattern.compile(
+        "(?i)^(.+?)\\s*,?\\s+(?:and |then |and then )?(?:put|save|add|copy) (?:it|(?:the |that )?(?:result|title)) "
+        +"(?:on|in|to|into) (?:a )?new (whiteboard|board|checklist)$");
+    final Destination destination;
     final boolean draftResult;
     final Clarifications clarifications=new Clarifications();
     final List<String> history=new ArrayList<>();
@@ -20,14 +35,15 @@ final class AppGoal {
     boolean searched, selected;
     int scrolls;
     private AppGoal(String request,String app,String topic,boolean media){
-        this(request,app,topic,media,null,false);
+        this(request,app,topic,media,null,Destination.NONE);
     }
     private AppGoal(String request,String app,String topic,boolean media,ImageRequest image){
-        this(request,app,topic,media,image,false);
+        this(request,app,topic,media,image,Destination.NONE);
     }
-    private AppGoal(String request,String app,String topic,boolean media,ImageRequest image,boolean draftResult){
+    private AppGoal(String request,String app,String topic,boolean media,ImageRequest image,Destination destination){
         this.image=image;
-        this.draftResult=draftResult;
+        this.destination=destination;
+        this.draftResult=destination!=Destination.NONE;
         this.request=request;this.app=app;this.topic=topic;this.media=media;
     }
     private static final String YT="(?:the )?(?:you ?tube|yt)(?: app)?";
@@ -64,7 +80,12 @@ final class AppGoal {
         String s=raw.trim().replaceAll(" +"," ").replaceFirst("[.!?]+$","")
             .replaceFirst("(?i)^(?:(?:please|can you|could you|would you|ask deep ?seek(?: to)?) +)+","");
         Matcher destination=DRAFT_DESTINATION.matcher(s);
-        if(!destination.matches())return null;
+        Destination kind=Destination.MAIL;
+        if(!destination.matches()){
+            destination=LOCAL_DESTINATION.matcher(s);
+            if(!destination.matches())return null;
+            kind=destination.group(2).equalsIgnoreCase("checklist")?Destination.LIST:Destination.BOARD;
+        }
         String browse=destination.group(1).trim();
         if(browse.length()<2 || s.matches("(?is).*@.*|.*https?://.*|.*www\\..*|.*\\p{Cf}.*"))return null;
         if(browse.matches("(?i).*\\b(?:draft|email|e-mail|compose|send|reply|forward|post|publish|share|submit|delete|remove|"
@@ -83,7 +104,7 @@ final class AppGoal {
         if(topic.matches("(?i).*\\b(?:send|reply|forward|post|publish|share|submit|delete|remove|erase|discard|buy|purchase|"
                 +"pay|order|book|reserve|transfer|donate|subscribe|unsubscribe|install|uninstall|download|upload|grant|allow|"
                 +"accept|confirm|approve|authorize|password|passcode|otp|pin|token|secret|sign in|log in|login|call|dial)\\b.*"))return null;
-        return new AppGoal(base.request,base.app,topic,false,null,true);
+        return new AppGoal(base.request,base.app,topic,false,null,kind);
     }
 
     // General route is enabled only when the provider may observe the target app.
@@ -92,6 +113,7 @@ final class AppGoal {
         if(allowModel && raw!=null){
             String normalized=raw.trim().replaceAll(" +"," ").replaceFirst("[.!?]+$","")
                 .replaceFirst("(?i)^(?:(?:please|can you|could you|would you|ask deep ?seek(?: to)?) +)+","");
+            if(LOCAL_DESTINATION.matcher(normalized).matches())return compoundGoal(raw);
             if(normalized.matches("(?i).*\\b(?:draft|write|compose)\\s+(?:an?\\s+)?(?:e-?mail|mail)\\b.*"))
                 return compoundGoal(raw);
         }

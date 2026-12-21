@@ -439,6 +439,7 @@ final class LivePanel implements AppAgent.ResultOwner {
     private final LayoutParams lp;
     VisualSession visualSession;
     private TaskRun taskRun;
+    private AppGoal.Destination destination=AppGoal.Destination.NONE;
     private long taskGeneration, taskStartedAt;
     private TaskProgress taskProgress;
     private boolean reviewActive, reviewBusy, reviewSpoken;
@@ -1099,6 +1100,7 @@ final class LivePanel implements AppAgent.ResultOwner {
         reset();pending.clear();forgetQuestion();if(!spoken)endTalk();stopVoice();defocus();fieldText("");
         goal=task.request;
         if(task.draftResult){
+            destination=task.destination;
             startTaskRun();
             appAgent=new AppAgent(service,this,task,this);
         }else appAgent=new AppAgent(service,this,task);
@@ -1180,6 +1182,7 @@ final class LivePanel implements AppAgent.ResultOwner {
             taskProgress.render(stage,"",null,()->cancelReview(generation));
         }else if(stage==TaskRun.Stage.REVIEW){
             final long generation=reviewGeneration;
+            taskProgress.actionLabel(destination.action);
             taskProgress.render(stage,reviewLabel,()->acceptReview(generation),()->cancelReview(generation));
         }else{
             taskProgress.render(stage,"",null,null);
@@ -1252,9 +1255,10 @@ final class LivePanel implements AppAgent.ResultOwner {
     private void sayReviewPrompt(String label){
         final long ticket=reviewVoiceTicket;
         if(ticket==0 || !voiceTurn.current(ticket) || !reviewActive)return;
-        String line="Result ready: "+label+". Say or tap prepare draft, or cancel.";
+        String options="Say or tap "+destination.action+", or cancel.";
+        String line="Result ready: "+label+". "+options;
         if(line.length()>260 || Hybrid.sensitive(line))
-            line="Result ready. Say or tap prepare draft, or cancel.";
+            line="Result ready. "+options;
         stopLocalSpeech();
         localVoice=new BoardVoice(service,new BoardVoice.Listener(){
             @Override public void started(String words){
@@ -1284,7 +1288,7 @@ final class LivePanel implements AppAgent.ResultOwner {
     private boolean handleReviewUtterance(String text){
         if(!reviewActive || text==null || text.isEmpty())return false;
         String lower=text.trim().toLowerCase(Locale.ROOT).replaceAll("[.!?]+$","").trim();
-        if(lower.matches("^(?:please )?prepare (?:the )?draft$")){
+        if(destination.accepts(lower)){
             acceptReview(reviewGeneration);
             return true;
         }
@@ -1371,12 +1375,16 @@ final class LivePanel implements AppAgent.ResultOwner {
         reviewFrame=null;reviewBinding=null;reviewProvider=null;reviewGeneration=0;reviewEpoch++;
         if(taskProgress!=null){card.removeView(taskProgress);taskProgress=null;}
         if(visualSession!=null){visualSession.cancelPendingForInterruption();visualSession.stopSpeech();}
-        MailDraft preview=MailDraft.review("","Result",label);
         taskRun=null;
         try{
-            DraftActivity.launchReview(service,preview.name,preview.subject,preview.body,voiced);
+            if(destination==AppGoal.Destination.MAIL){
+                MailDraft preview=MailDraft.review("","Result",label);
+                DraftActivity.launchReview(service,preview.name,preview.subject,preview.body,voiced);
+            }else if(destination==AppGoal.Destination.BOARD || destination==AppGoal.Destination.LIST){
+                BoardActivity.fromReviewedTitle(service,label,destination==AppGoal.Destination.LIST);
+            }else{idle("Destination unavailable.");return;}
         }catch(RuntimeException blocked){
-            idle("Couldn’t open the draft preview. Nothing sent.");
+            idle("Couldn’t open the selected destination.");
             return;
         }
         HarnessService.stopLive();

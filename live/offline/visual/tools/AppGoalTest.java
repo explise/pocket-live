@@ -272,6 +272,13 @@ public final class AppGoalTest {
         assert memory.hint("one","go",7,10+RecentTurns.TTL).isEmpty();
         memory.remember("one","go",7,10,steps);
         assert memory.hint("one","other",7,11).isEmpty();
+        AppGoal board=AppGoal.route("Open Fixture Video and find Aurora and put it on a new whiteboard",true);
+        assert board!=null && board.destination==AppGoal.Destination.BOARD && !board.request.contains("whiteboard");
+        assert board.destination.accepts("create a new board") && !board.destination.accepts("prepare draft");
+        AppGoal checklist=AppGoal.route("In Fixture Video, find Harbor then add the result to a new checklist",true);
+        assert checklist!=null && checklist.destination==AppGoal.Destination.LIST;
+        assert checklist.destination.accepts("create checklist") && !checklist.destination.accepts("create board");
+        assert AppGoal.route("In Fixture Video, find Harbor then add the result to a new checklist",false)==null;
         compoundDraftGoal();
         draftEvidence();
         String emojiTitle="🌊"+String.join("",Collections.nCopies(99,"a"));

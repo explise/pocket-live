@@ -164,6 +164,11 @@ final class TaskProgress extends LinearLayout {
         stageLabel.setVisibility(heading.isEmpty() ? GONE : VISIBLE);
     }
 
+    void actionLabel(String label){
+        acceptButton.setText(label);
+        acceptButton.setContentDescription(label);
+    }
+
     private void bindActions(long ticket, Runnable accept, Runnable cancel) {
         if (accept != null) {
             acceptAction = accept;
