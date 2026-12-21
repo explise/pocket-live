@@ -18,7 +18,7 @@ public final class DraftActivity extends Activity {
     private Uri chosen;
     private FileLabel attachment;
     private TextView fileStatus,replace,remove;
-    private int lookup;
+    private int lookup,editorGeneration;
     private boolean checking,opened;
     private int revision;
     private LiveStyle style;
@@ -163,7 +163,7 @@ public final class DraftActivity extends Activity {
         super.onResume();
         if(startVoice){startVoice=false;turnsLeft=5;listenForReview();}
     }
-    @Override protected void onPause(){stopReview();super.onPause();}
+    @Override protected void onPause(){editorGeneration++;stopReview();super.onPause();}
     private void stopReview(){
         if(reviewVoice!=null)reviewVoice.cancel();
         reviewVoice=null;
@@ -316,13 +316,26 @@ public final class DraftActivity extends Activity {
     private void handoffFile(MailDraft draft,String pkg){
         if(checking || opened || isFinishing())return;
         int ticket=++lookup;checking=true;
+        awaitEditorFocus(draft,pkg,ticket,editorGeneration,SystemClock.elapsedRealtime()+2500);
+    }
+    private void awaitEditorFocus(MailDraft draft,String pkg,int ticket,int generation,long until){
+        if(ticket!=lookup || isFinishing() || isDestroyed())return;
+        if(generation!=editorGeneration || SystemClock.elapsedRealtime()>=until ||
+                getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()){
+            checking=false;fileStatus.setText("Return to the draft and review again.");return;
+        }
+        if(!hasWindowFocus()){
+            // The chooser callback precedes dismissal. Keep its approval bound to this resumed draft.
+            sheet.postDelayed(()->awaitEditorFocus(draft,pkg,ticket,generation,until),80);
+            return;
+        }
         Uri file=chosen;
         new Thread(()->{
             FileLabel fresh=inspect(file);
             runOnUiThread(()->{
                 if(isDestroyed() || isFinishing() || ticket!=lookup)return;
                 checking=false;
-                if(!hasWindowFocus() || getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()){
+                if(generation!=editorGeneration || !hasWindowFocus() || getSystemService(android.app.KeyguardManager.class).isKeyguardLocked()){
                     fileStatus.setText("Return to the draft and review again.");return;
                 }
                 if(!attachment.same(fresh)){attachment=null;showFile();return;}
